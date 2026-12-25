@@ -1,12 +1,13 @@
-.venv/
-__pycache__/
-*.pyc
-.mypy_cache/
-.pytest_cache/
-.ruff_cache/
-*.egg-info/
-results/
+node_modules/
+.scratch/
+.env
 *.log
 chr-*.img
 chr-*.qcow2
-data/live_cache/
+
+# The archived Python harness
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+archive/2026-06/data/live_cache/

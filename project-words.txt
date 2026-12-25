@@ -1,0 +1,14 @@
+centrs
+chrs
+loopbacks
+mikrotik
+mlag
+networka
+ospf
+qcow
+quickchr
+routeros
+rsc
+rtt
+tik
+tikoci

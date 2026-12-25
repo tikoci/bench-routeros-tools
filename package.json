@@ -1,0 +1,28 @@
+{
+  "name": "bench-routeros-tools",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "packageManager": "bun@1.5.0",
+  "scripts": {
+    "bench": "bun bench/cli.ts",
+    "check": "bun run lint && bun run test",
+    "lint": "bun run lint:types && bun run lint:code && bun run lint:markdown && bun run lint:words",
+    "lint:types": "tsc",
+    "lint:code": "biome lint --error-on-warnings .",
+    "lint:markdown": "markdownlint-cli2 && cspell lint --no-progress",
+    "lint:words": "sed -e '/^#/d' -e 's/ *#.*//' -e '/^$/d' project-words.txt | LC_ALL=C sort -c -f -u",
+    "test": "bun test test/unit",
+    "test:scenarios": "bun bench/cli.ts check"
+  },
+  "dependencies": {
+    "@tikoci/quickchr": "^0.10.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.8",
+    "@types/bun": "1.5.0",
+    "cspell": "^10.5.1",
+    "markdownlint-cli2": "^0.24.1",
+    "typescript": "^7.0.2"
+  }
+}
