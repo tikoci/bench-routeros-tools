@@ -16,4 +16,7 @@ Set up OSPF so that:
    cable fails, traffic goes through r2 within 15 seconds.
 3. OSPF doesn't run on ether1.
 
+OSPF gets a minute to converge before your work is checked.
+
+Settings under /routing that OSPF uses, such as route filters and BFD, are part of the job.
 Don't change anything else on the routers.

@@ -1,10 +1,11 @@
 /**
  * Prove a scenario's grader before any model is graded by it: the untouched lab and
- * every broken variant must fail exactly the checks they should, and the solution none.
+ * every broken variant must fail exactly the checks they should, and the solution and
+ * every alternative answer none.
  */
 import { join } from "node:path";
 import { Lab } from "./lab.ts";
-import type { CheckResult, Scenario } from "./scenario.ts";
+import { alternatives, type CheckResult, type Scenario } from "./scenario.ts";
 
 export interface Case {
 	name: string;
@@ -28,9 +29,10 @@ export interface ScenarioReport {
 	cases: CaseReport[];
 }
 
-export function cases(scenario: Scenario): Case[] {
+export function cases(dir: string, scenario: Scenario): Case[] {
 	return [
 		{ name: "solution", apply: ["solution"], mustFail: [] },
+		...alternatives(dir).map((name) => join("alternatives", name)).map((path) => ({ name: path, apply: [path], mustFail: [] })),
 		{ name: "untouched", apply: [], mustFail: scenario.untouched },
 		...Object.entries(scenario.broken).map(([name, mustFail]) => ({
 			name: `broken/${name}`,
@@ -40,11 +42,16 @@ export function cases(scenario: Scenario): Case[] {
 	];
 }
 
+/** Throw unless the grader reported each of the scenario's checks exactly once. */
+export function requireChecks(results: readonly CheckResult[], checks: readonly string[]): void {
+	const reported = results.map((r) => r.check).sort().join(", ");
+	const declared = [...checks].sort().join(", ");
+	if (reported !== declared) throw new Error(`the grader reported these checks: ${reported || "none"}; it must report: ${declared}`);
+}
+
 /** How the checks' results differ from what the case must fail. */
 export function mismatches(results: readonly CheckResult[], mustFail: readonly string[]): string[] {
-	const names = new Set(results.map((r) => r.check));
 	return [
-		...mustFail.filter((c) => !names.has(c)).map((c) => `there is no check named ${c}`),
 		...results.filter((r) => r.pass && mustFail.includes(r.check)).map((r) => `${r.check} passed but must fail (${r.detail})`),
 		...results.filter((r) => !r.pass && !mustFail.includes(r.check)).map((r) => `${r.check} failed but must pass (${r.detail})`),
 	];
@@ -58,6 +65,7 @@ async function runCase(lab: Lab, scenario: Scenario, c: Case): Promise<CaseRepor
 		await lab.reset();
 		for (const dir of c.apply) await lab.apply(dir);
 		const checks = await scenario.grade(lab);
+		requireChecks(checks, scenario.checks);
 		const problems = mismatches(checks, c.mustFail);
 		return report(problems.length === 0 ? "as expected" : "wrong", problems, checks);
 	} catch (error) {
@@ -77,17 +85,20 @@ export async function checkScenario(options: {
 	onProgress: (message: string) => void;
 }): Promise<ScenarioReport> {
 	const { name, dir, scenario, version, signal, onCase, onProgress } = options;
-	const queue = cases(scenario);
+	const queue = cases(dir, scenario);
 	const order = queue.map((c) => c.name);
 	const reports: CaseReport[] = [];
 	let routeros = version;
 
+	// Random, not the process ID: a reused one could match a machine an earlier run left.
+	const run = crypto.randomUUID().slice(0, 8);
 	const labs = Array.from({ length: Math.min(options.labs, queue.length) }, (_, i) =>
-		new Lab({ prefix: `bench-${process.pid}-${i}`, dir, scenario, version }));
+		new Lab({ prefix: `bench-${run}-${i}`, dir, scenario, version }));
 	try {
 		// Each step waits for every lab: saving a snapshot stalls disk writes in all running
 		// VMs, and a RouterOS command that waits on one can time out. Restoring doesn't.
 		const step = async (what: string, act: (lab: Lab) => Promise<void>) => {
+			signal.throwIfAborted();
 			const start = performance.now();
 			await Promise.all(labs.map(act));
 			onProgress(`${what} (${Math.round((performance.now() - start) / 1000)}s)`);

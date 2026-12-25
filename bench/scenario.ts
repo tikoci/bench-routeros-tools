@@ -13,6 +13,8 @@ export interface CheckResult {
 export interface Scenario {
 	/** Router name → the cables on its ether2, ether3, … (ether1 is management). */
 	routers: Readonly<Record<string, readonly string[]>>;
+	/** Every check grade() reports, exactly once each time. */
+	checks: readonly string[];
 	/** The checks an untouched lab must fail. It must pass all the others. */
 	untouched: readonly string[];
 	/** Directory under broken/ → the checks that mistake must fail, and no others. */
@@ -38,12 +40,18 @@ export async function loadScenario(name: string): Promise<{ dir: string; scenari
 	return { dir, scenario };
 }
 
+/** Other right answers, each a directory under alternatives/. They replace the solution. */
+export function alternatives(dir: string): string[] {
+	const path = join(dir, "alternatives");
+	return existsSync(path) ? readdirSync(path).sort() : [];
+}
+
 /** Everything wrong with a scenario folder that can be seen without booting it. */
 export function layoutProblems(dir: string, scenario: Scenario): string[] {
 	const problems: string[] = [];
 	if (!existsSync(join(dir, "task.md"))) problems.push("task.md is missing");
 
-	const configDirs = ["lab", "solution", ...Object.keys(scenario.broken).map((c) => join("broken", c))];
+	const configDirs = ["lab", "solution", ...alternatives(dir).map((a) => join("alternatives", a)), ...Object.keys(scenario.broken).map((c) => join("broken", c))];
 	for (const configDir of configDirs) {
 		const files = existsSync(join(dir, configDir)) ? readdirSync(join(dir, configDir)) : [];
 		if (files.length === 0) problems.push(`${configDir}/ has no config`);
@@ -67,6 +75,9 @@ export function layoutProblems(dir: string, scenario: Scenario): string[] {
 	if (scenario.untouched.length === 0) problems.push("an untouched lab must fail at least one check");
 	for (const [name, checks] of Object.entries(scenario.broken)) {
 		if (checks.length === 0) problems.push(`broken/${name} must fail at least one check`);
+	}
+	for (const check of new Set([...scenario.untouched, ...Object.values(scenario.broken).flat()])) {
+		if (!scenario.checks.includes(check)) problems.push(`there is no check named ${check}`);
 	}
 	return problems;
 }

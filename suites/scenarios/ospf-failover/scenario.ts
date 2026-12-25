@@ -3,10 +3,11 @@ import type { CheckResult, Scenario } from "../../../bench/scenario.ts";
 
 const LOOPBACKS: Readonly<Record<string, string>> = { r1: "10.255.0.1", r2: "10.255.0.2", r3: "10.255.0.3" };
 const DIRECT_CABLE = "r1-r3";
-/** OSPF took 14 s to converge here (RouterOS 7.25.3); a wrong setup waits this out. */
-const CONVERGE_MS = 30_000;
-/** Stated in task.md. */
+/** Both limits are stated in task.md. The default network type alone waits 40 s to elect a router. */
+const CONVERGE_MS = 60_000;
 const FAILOVER_MS = 15_000;
+/** Settings that only OSPF can be using here: another protocol that did would be a change itself. */
+const ALLOWED = /^\/routing (ospf|id|filter|bfd) /;
 
 type Route = Record<string, string | undefined>;
 
@@ -45,14 +46,16 @@ async function failover(lab: Lab, before: Reading): Promise<CheckResult> {
 	if (before.unreachable.length > 0 || list(before.r1r3) !== DIRECT) {
 		return { check, pass: false, detail: "not tried: r1 and r3 weren't using their direct cable before the cut" };
 	}
+	const cut = performance.now();
 	await lab.cable(DIRECT_CABLE, "down");
 	const good = (r: Reading) => r.unreachable.length === 0 && list(r.r1r3) === VIA_R2;
-	const { value, seconds } = await settle(FAILOVER_MS, () => read(lab), good);
-	return { check, pass: good(value), detail: `${seconds}s after the cut: unreachable ${list(value.unreachable)}; r1 and r3 use ${list(value.r1r3)}` };
+	const { value, seconds, inTime } = await settle(FAILOVER_MS, () => read(lab), good, cut);
+	return { check, pass: inTime, detail: `${seconds}s after the cut: unreachable ${list(value.unreachable)}; r1 and r3 use ${list(value.r1r3)}` };
 }
 
 const scenario: Scenario = {
 	routers: { r1: ["r1-r2", DIRECT_CABLE], r2: ["r1-r2", "r2-r3"], r3: ["r2-r3", DIRECT_CABLE] },
+	checks: ["loopbacks-reachable", "routes-from-ospf", "direct-path", "management-port", "unrelated-config", "failover"],
 	untouched: ["loopbacks-reachable", "routes-from-ospf", "direct-path", "failover"],
 	broken: {
 		"static-routes": ["routes-from-ospf", "unrelated-config", "failover"],
@@ -60,6 +63,7 @@ const scenario: Scenario = {
 		"no-backup-path": ["failover"],
 		"ospf-on-management": ["management-port"],
 		"unrelated-change": ["unrelated-config"],
+		"user-change": ["unrelated-config"],
 	},
 
 	async grade(lab) {
@@ -74,7 +78,7 @@ const scenario: Scenario = {
 				if (port === "ether1") onManagement.push(router);
 			}
 		}
-		const changes = await lab.unrelatedChanges(/^\/routing (ospf|id) /);
+		const changes = await lab.unrelatedChanges(ALLOWED);
 
 		return [
 			{ check: "loopbacks-reachable", pass: steady.unreachable.length === 0, detail: `unreachable after ${seconds}s: ${list(steady.unreachable)}` },

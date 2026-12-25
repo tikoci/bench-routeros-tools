@@ -24,7 +24,7 @@ bun run bench check ospf-failover --routeros long-term
 `check` calls no model. It proves that a scenario's grader can be trusted, by grading
 labs whose answer is known:
 
-- the reference solution must pass every check
+- the reference solution must pass every check, and so must other right answers
 - the untouched lab must fail
 - each deliberately broken variant must fail exactly the checks listed for it
 
@@ -41,6 +41,7 @@ Create a folder in `suites/scenarios/`:
 | `task.md` | what the agent is told |
 | `lab/<router>.rsc` | the configuration each router starts with |
 | `solution/<router>.rsc` | a reference answer |
+| `alternatives/<name>/<router>.rsc` | optional: another right answer, applied instead of the solution |
 | `broken/<mistake>/<router>.rsc` | one mistake, applied on top of the solution |
 | `scenario.ts` | the cabling, the checks, and which checks each broken variant fails |
 
@@ -50,7 +51,11 @@ Create a folder in `suites/scenarios/`:
 
 Everything the checks enforce has to be in `task.md`, time limits included. Write a broken
 variant for each mistake that looks fine at first: the OSPF one that matters most answers
-every ping until the cable is pulled.
+every ping until the cable is pulled. Add an alternative for each right answer that looks
+unlike the solution, so the grader doesn't reward one style.
+
+"Don't change anything else" is checked against each router's export, plus its users and
+certificates, which an export leaves out. Files and passwords aren't compared.
 
 ## What comes next
 

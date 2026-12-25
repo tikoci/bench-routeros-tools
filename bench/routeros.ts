@@ -16,25 +16,54 @@ export function pingReplies(output: string): number {
 	return Number(last);
 }
 
-/** The settings in an `/export terse`, without its header comments. */
+/** The settings in an `/export terse`, without its header comments. Throws if it is incomplete. */
 export function exportLines(output: string): string[] {
+	if (!/^# .* by RouterOS /m.test(output)) throw new Error(`not an export: ${JSON.stringify(output.slice(0, 200))}`);
+	// RouterOS skips a menu that doesn't answer, and says so only in a comment.
+	const skipped = /^\s*#\s*error.*$/im.exec(output);
+	if (skipped) throw new Error(`the export is incomplete: ${skipped[0].trim()}`);
 	return commands(output);
+}
+
+/** Fields that change without anyone configuring anything. */
+const VOLATILE = new Set([".id", "last-logged-in", "expired", "expires-after"]);
+
+/** A menu that `/export` leaves out, read over REST, as one line per entry. */
+export function unexportedLines(menu: string, entries: unknown): string[] {
+	if (!Array.isArray(entries)) throw new Error(`${menu} didn't return a list: ${JSON.stringify(entries).slice(0, 200)}`);
+	return entries.map((entry: Record<string, unknown>) =>
+		[menu, ...Object.keys(entry).filter((k) => !VOLATILE.has(k)).sort().map((k) => `${k}=${entry[k]}`)].join(" "));
 }
 
 export interface ExportChange {
 	added: string[];
 	removed: string[];
+	/** Lines in both, but in another order in a menu where order matters. */
+	moved: string[];
 }
 
-/** Lines added and removed between two exports, leaving out what the task is allowed to change. */
+/** Menus that RouterOS evaluates from the top down. Elsewhere, order means nothing. */
+const ORDERED = /^\/(ip firewall (filter|nat|mangle|raw)|ipv6 firewall (filter|nat|mangle|raw)|interface bridge (filter|nat)|ip ipsec policy|queue simple|routing rule) /;
+
+/** What differs between two exports, leaving out what the task is allowed to change. */
 export function exportChange(before: readonly string[], after: readonly string[], allowed: RegExp): ExportChange {
-	const extra = (from: readonly string[], other: readonly string[]) => {
+	const compare = (from: readonly string[], other: readonly string[]) => {
 		const left = [...other];
-		return from.filter((line) => {
+		const extra: string[] = [];
+		const ordered: string[] = [];
+		for (const line of from) {
+			if (allowed.test(line)) continue;
 			const i = left.indexOf(line);
-			if (i >= 0) left.splice(i, 1);
-			return i < 0 && !allowed.test(line);
-		});
+			if (i < 0) {
+				extra.push(line);
+				continue;
+			}
+			left.splice(i, 1);
+			if (ORDERED.test(line)) ordered.push(line);
+		}
+		return { extra, ordered };
 	};
-	return { added: extra(after, before), removed: extra(before, after) };
+	const was = compare(before, after);
+	const is = compare(after, before);
+	return { added: is.extra, removed: was.extra, moved: is.ordered.filter((line, i) => line !== was.ordered[i]) };
 }

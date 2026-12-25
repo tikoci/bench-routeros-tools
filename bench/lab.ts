@@ -2,7 +2,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type ChrInstance, type LinkState, QuickCHR } from "@tikoci/quickchr";
-import { commands, type ExportChange, exportChange, exportLines, pingReplies } from "./routeros.ts";
+import { commands, type ExportChange, exportChange, exportLines, pingReplies, unexportedLines } from "./routeros.ts";
 import type { Scenario } from "./scenario.ts";
 
 const SNAPSHOT = "start";
@@ -14,6 +14,10 @@ export class Lab {
 	readonly #version: string;
 	readonly #chrs = new Map<string, ChrInstance>();
 	readonly #startExports = new Map<string, string[]>();
+	/** Machines this lab created, by router. Only these are ever removed. */
+	readonly #created = new Map<string, string>();
+	/** Creates and boots that may still be running. */
+	#starting: Promise<unknown> = Promise.resolve();
 	/** The release the routers report, set by configure(). */
 	reportedVersion = "";
 
@@ -29,18 +33,23 @@ export class Lab {
 	}
 
 	async boot(): Promise<void> {
-		await this.#each(async (router) => {
+		const starting = this.#each(async (router) => {
 			const cables = this.#scenario.routers[router] ?? [];
-			this.#chrs.set(router, await QuickCHR.start({
-				name: this.#machine(router),
+			// add() refuses a name that exists; start() would take that machine over.
+			const { name } = await QuickCHR.add({
+				name: `${this.#prefix}-${router}`,
 				version: this.#version,
 				mem: 256,
 				secureLogin: true, // the forwarded ports are reachable from the host's network
 				bootDiskFormat: "qcow2", // snapshots need it
 				networks: ["user", ...cables.map((c) => ({ type: "socket" as const, name: `${this.#prefix}-${c}` }))],
 				onProgress: () => {},
-			}));
+			});
+			this.#created.set(router, name);
+			this.#chrs.set(router, await QuickCHR.start({ name, onProgress: () => {} }));
 		});
+		this.#starting = starting.catch(() => {});
+		await starting;
 	}
 
 	/** Apply lab/ and remember the configuration it gives. */
@@ -106,8 +115,13 @@ export class Lab {
 		return pingReplies(await this.run(router, `:put [/ping ${destination} src-address=${source} count=3 interval=100ms]`)) === 3;
 	}
 
+	/** The configuration, one setting per line, with the users and certificates that an export omits. */
 	async export(router: string): Promise<string[]> {
-		return exportLines(await this.run(router, "/export terse"));
+		return [
+			...exportLines(await this.run(router, "/export terse")),
+			...unexportedLines("/user", await this.rest(router, "/user")),
+			...unexportedLines("/certificate", await this.rest(router, "/certificate")),
+		];
 	}
 
 	/** Configuration that changed since configure() outside what `allowed` matches, per router. */
@@ -115,20 +129,17 @@ export class Lab {
 		const changes: Record<string, ExportChange> = {};
 		await this.#each(async (router) => {
 			const change = exportChange(this.#startExports.get(router) ?? [], await this.export(router), allowed);
-			if (change.added.length + change.removed.length > 0) changes[router] = change;
+			if (change.added.length + change.removed.length + change.moved.length > 0) changes[router] = change;
 		});
 		return changes;
 	}
 
-	/** Remove the machines, including any whose start hasn't returned. */
+	/** Remove the machines this lab created, once none is still being created or booted. */
 	async remove(): Promise<void> {
-		const results = await Promise.allSettled(this.routers.map((r) => QuickCHR.get(this.#machine(r))?.remove()));
+		await this.#starting;
+		const results = await Promise.allSettled([...this.#created.values()].map((name) => QuickCHR.get(name)?.remove()));
 		const failed = results.flatMap((r) => (r.status === "rejected" ? [String(r.reason)] : []));
 		if (failed.length > 0) throw new Error(`couldn't remove ${this.#prefix}: ${failed.join("; ")}`);
-	}
-
-	#machine(router: string): string {
-		return `${this.#prefix}-${router}`;
 	}
 
 	#chr(router: string): ChrInstance {
@@ -145,13 +156,24 @@ export class Lab {
 	}
 }
 
-/** Read until it's `good` or time runs out. Returns the last reading either way. */
-export async function settle<T>(limitMs: number, read: () => Promise<T>, good: (value: T) => boolean): Promise<{ value: T; seconds: number }> {
-	const start = performance.now();
+/**
+ * Read until it's `good` or time runs out, and return the last reading either way.
+ *
+ * `inTime` is for a limit the task states: a good reading that ended after the limit
+ * doesn't show that the limit was met. `since` is when the clock started.
+ */
+export async function settle<T>(
+	limitMs: number,
+	read: () => Promise<T>,
+	good: (value: T) => boolean,
+	since = performance.now(),
+): Promise<{ value: T; seconds: number; inTime: boolean }> {
 	for (;;) {
 		const value = await read();
-		const elapsed = performance.now() - start;
-		if (good(value) || elapsed >= limitMs) return { value, seconds: Math.round(elapsed / 100) / 10 };
+		const elapsed = performance.now() - since;
+		if (good(value) || elapsed >= limitMs) {
+			return { value, seconds: Math.round(elapsed / 100) / 10, inTime: good(value) && elapsed <= limitMs };
+		}
 		await Bun.sleep(250);
 	}
 }

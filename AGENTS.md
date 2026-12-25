@@ -29,7 +29,7 @@ how to add a scenario.
 
 - `bun run check`: types, lint and unit tests. No network or VM.
 - `bun run test:scenarios`: every scenario on real CHRs. It removes its own machines, named
-  `bench-<pid>-…`; leave any others alone.
+  `bench-<random id>-…`; leave any others alone.
 
 ## House skills
 

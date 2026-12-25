@@ -19,5 +19,6 @@ test("layoutProblems finds what would make a check meaningless", () => {
 	expect(layoutProblems(dir, variant({ broken: { ...ospf.broken, ghost: ["failover"] } }))).toContain("broken/ghost/ has no config");
 	expect(layoutProblems(dir, variant({ untouched: [] }))).toContain("an untouched lab must fail at least one check");
 	expect(layoutProblems(dir, variant({ routers: { r1: ["a"], r2: [], r3: [] } }))).toContain('cable "a" has 1 end(s), not 2');
+	expect(layoutProblems(dir, variant({ checks: ["failover"] }))).toContain("there is no check named management-port");
 	expect(layoutProblems(join(dir, "broken"), ospf)).toContain("task.md is missing");
 });

@@ -17,4 +17,6 @@ Notes for anyone reading the data:
   that the reports cite. They were recovered from commit `e458d49` as
   `data/live_ladder_2026-05-31*`.
 - Commands and paths in these files are relative to this folder.
+- The prompts in `.github/prompts/` link to an `AGENTS.md` that isn't here, so that no agent
+  takes the old rules for current ones. It is in git history, at commit `9d36c30`.
 - `data/skills.json` has 12 of routeros-skills' guides, the set used in these runs.
