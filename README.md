@@ -69,4 +69,18 @@ certificates, which an export leaves out. Files and passwords aren't compared.
    manual.mikrotik.com.
 3. **More scenarios**: VLANs, firewall and NAT, WireGuard, repairing a broken network, MLAG.
 
+## Development
+
+`bun run check` runs the types, linters and unit tests, as CI does. Tools that
+`bun install` doesn't provide:
+
+| Tool | For | macOS | Debian, Ubuntu | Windows |
+| --- | --- | --- | --- | --- |
+| QEMU | `bench check` | `brew install qemu` | `apt install qemu-system-x86 qemu-utils` | `winget install SoftwareFreedomConservancy.QEMU` |
+| [actionlint](https://github.com/rhysd/actionlint) | workflow lint | `brew install actionlint` | from its releases page | `winget install rhysd.actionlint` |
+| [shellcheck](https://www.shellcheck.net) | shell lint | `brew install shellcheck` | `apt install shellcheck` | `winget install koalaman.shellcheck` |
+
+`node_modules/.bin/quickchr doctor` checks the QEMU setup. A local `check` skips a missing
+linter and says so. Only Linux has been tested.
+
 Contributor rules are in [AGENTS.md](AGENTS.md).

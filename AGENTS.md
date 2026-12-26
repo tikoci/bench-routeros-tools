@@ -1,5 +1,9 @@
 # Agent instructions
 
+tikoci rules are in the house skills: read
+<https://tikoci.dev/house/skills/tikoci-house/SKILL.md> first. Which repo owns what:
+<https://tikoci.dev/house/skills/tikoci-crossref/SKILL.md>.
+
 Benchmarks of agents working on RouterOS. [README.md](README.md) explains how it works and
 how to add a scenario.
 
@@ -8,6 +12,7 @@ how to add a scenario.
 - `bench/`: the command-line tool. `lab.ts` runs the routers, `check.ts` proves graders,
   `scenario.ts` defines what a scenario folder holds.
 - `suites/scenarios/<name>/`: one folder per scenario.
+- `scripts/`: repo tooling (`audit.ts`, `lint-external.sh`).
 - `archive/`: finished work, frozen. Don't edit, port or lint it.
 
 ## Rules
@@ -24,21 +29,26 @@ how to add a scenario.
   12 sessions.
 - CHRs only. Never put real credentials, addresses, captures or customer names in a
   scenario or a result.
+- Work and small items are issues; there is no backlog file.
 
 ## Commands
 
 - `bun run check`: types, lint and unit tests. No network or VM.
+- `bun run audit`: known vulnerabilities in the packages. CI runs it when they change, and
+  weekly.
 - `bun run test:scenarios`: every scenario on real CHRs. It removes its own machines, named
   `bench-<random id>-…`; leave any others alone.
 
 ## House skills
 
-Referenced, not copied. Read the one that fits before you start:
+All referenced, none copied: read `https://tikoci.dev/house/skills/<name>/SKILL.md` when
+the task matches.
 
-- [tikoci-toolchain](https://tikoci.dev/house/skills/tikoci-toolchain/SKILL.md) and
-  [tikoci-linting](https://tikoci.dev/house/skills/tikoci-linting/SKILL.md): code and config
-- [tikoci-testing](https://tikoci.dev/house/skills/tikoci-testing/SKILL.md): tests
-- [tikoci-pr-flow](https://tikoci.dev/house/skills/tikoci-pr-flow/SKILL.md): pull requests
+- tikoci-toolchain, tikoci-linting: code and config
+- tikoci-testing, tikoci-grounding: tests, and claims about RouterOS
+- tikoci-pr-flow: every change
+- tikoci-ci, tikoci-dependencies, tikoci-github: workflows, packages, repository settings
+- tikoci-docs: where a document goes
 
 ## House exceptions
 

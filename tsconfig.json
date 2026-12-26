@@ -38,5 +38,5 @@
     //   useLiteralKeys and adds churn, not safety.
     "noPropertyAccessFromIndexSignature": false
   },
-  "include": ["bench", "suites", "test"]
+  "include": ["bench", "scripts", "suites", "test"]
 }

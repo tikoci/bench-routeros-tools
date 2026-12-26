@@ -1,6 +1,8 @@
 BFD
 centrs
 chrs
+katex
+koalaman
 loopbacks
 mikrotik
 mlag
@@ -8,8 +10,11 @@ networka
 ospf
 qcow
 quickchr
+rhysd
 routeros
 rsc
 rtt
+shellcheck
 tik
 tikoci
+zizmor

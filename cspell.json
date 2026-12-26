@@ -4,7 +4,7 @@
   "enableGlobDot": true,
   "useGitignore": true,
   "minWordLength": 3,
-  "files": ["**/*.md", "{bench,suites,test}/**/*.ts"],
+  "files": ["**/*.md", "{bench,scripts,suites,test}/**/*.ts"],
   "ignorePaths": ["node_modules", "archive", "bun.lock"],
   "flagWords": ["hte", "teh"],
   "ignoreWords": [],

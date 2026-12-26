@@ -1,0 +1,7 @@
+# From tikoci-toolchain: LF in the repo and in every checkout.
+* text=auto eol=lf
+
+# Frozen, some of it with CRLF: keep its bytes, and keep it out of language stats.
+archive/** -text linguist-vendored
+
+bun.lock linguist-generated=true
