@@ -54,8 +54,8 @@ variant for each mistake that looks fine at first: the OSPF one that matters mos
 every ping until the cable is pulled. Add an alternative for each right answer that looks
 unlike the solution, so the grader doesn't reward one style.
 
-"Don't change anything else" is checked against each router's export, plus its users and
-certificates, which an export leaves out. Files and passwords aren't compared.
+Unrelated changes are looked for in each router's export, plus its users and certificates,
+which an export leaves out. Files and passwords aren't compared, so `task.md` says so.
 
 ## What comes next
 

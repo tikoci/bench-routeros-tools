@@ -16,13 +16,19 @@ export function pingReplies(output: string): number {
 	return Number(last);
 }
 
+/**
+ * A default record that RouterOS 7.24 and 7.25 put in some exports and leave out of others,
+ * with nothing changed in between. One that has been edited doesn't match.
+ */
+const UNTOUCHED_DEFAULT = "/system keymat-provider add disabled=yes key-size=0 name=default qkd-cache-size=0 qkd-certificate=*0 type=qkd";
+
 /** The settings in an `/export terse`, without its header comments. Throws if it is incomplete. */
 export function exportLines(output: string): string[] {
 	if (!/^# .* by RouterOS /m.test(output)) throw new Error(`not an export: ${JSON.stringify(output.slice(0, 200))}`);
 	// RouterOS skips a menu that doesn't answer, and says so only in a comment.
 	const skipped = /^\s*#\s*error.*$/im.exec(output);
 	if (skipped) throw new Error(`the export is incomplete: ${skipped[0].trim()}`);
-	return commands(output);
+	return commands(output).filter((line) => line !== UNTOUCHED_DEFAULT);
 }
 
 /** Fields that change without anyone configuring anything. */
@@ -66,4 +72,21 @@ export function exportChange(before: readonly string[], after: readonly string[]
 	const was = compare(before, after);
 	const is = compare(after, before);
 	return { added: is.extra, removed: was.extra, moved: is.ordered.filter((line, i) => line !== was.ordered[i]) };
+}
+
+export type Route = Record<string, string | undefined>;
+
+const ipv4 = (address: string): number => address.split(".").reduce((n, octet) => n * 256 + Number(octet), 0);
+
+/** The active IPv4 routes that carry traffic to `address`: those with the longest matching prefix. */
+export function routesTo(routes: readonly Route[], address: string): Route[] {
+	const matching = routes.flatMap((route) => {
+		const match = /^(\d+\.\d+\.\d+\.\d+)(?:\/(\d+))?$/.exec(route["dst-address"] ?? "");
+		if (!match?.[1] || route.active !== "true" || (route["routing-table"] ?? "main") !== "main") return [];
+		const length = Number(match[2] ?? 32);
+		const block = 2 ** (32 - length);
+		return Math.floor(ipv4(address) / block) === Math.floor(ipv4(match[1]) / block) ? [{ route, length }] : [];
+	});
+	const longest = Math.max(...matching.map((m) => m.length));
+	return matching.filter((m) => m.length === longest).map((m) => m.route);
 }

@@ -1,4 +1,5 @@
-import { type Lab, settle } from "../../../bench/lab.ts";
+import { allEnded, type Lab, settle } from "../../../bench/lab.ts";
+import { type Route, routesTo } from "../../../bench/routeros.ts";
 import type { CheckResult, Scenario } from "../../../bench/scenario.ts";
 
 const LOOPBACKS: Readonly<Record<string, string>> = { r1: "10.255.0.1", r2: "10.255.0.2", r3: "10.255.0.3" };
@@ -6,15 +7,13 @@ const DIRECT_CABLE = "r1-r3";
 /** Both limits are stated in task.md. The default network type alone waits 40 s to elect a router. */
 const CONVERGE_MS = 60_000;
 const FAILOVER_MS = 15_000;
-/** Settings that only OSPF can be using here: another protocol that did would be a change itself. */
+/** Also stated in task.md. */
 const ALLOWED = /^\/routing (ospf|id|filter|bfd) /;
-
-type Route = Record<string, string | undefined>;
 
 interface Reading {
 	/** Loopback pairs that don't answer, as "r1→r3". */
 	unreachable: string[];
-	/** Loopback pairs without an active OSPF route. */
+	/** Loopback pairs whose traffic doesn't follow an OSPF route. */
 	notOspf: string[];
 	/** The interface r1 and r3 use to reach each other, as "r1 ether3". */
 	r1r3: string[];
@@ -22,12 +21,12 @@ interface Reading {
 
 async function read(lab: Lab): Promise<Reading> {
 	const reading: Reading = { unreachable: [], notOspf: [], r1r3: [] };
-	await Promise.all(Object.entries(LOOPBACKS).map(async ([from, source]) => {
+	await allEnded(Object.entries(LOOPBACKS).map(async ([from, source]) => {
 		const routes = (await lab.rest(from, "/routing/route")) as Route[];
 		for (const [to, destination] of Object.entries(LOOPBACKS)) {
 			if (to === from) continue;
-			const active = routes.filter((r) => r["dst-address"] === `${destination}/32` && r.active === "true");
-			if (!active.some((r) => r.ospf === "true")) reading.notOspf.push(`${from}→${to}`);
+			const active = routesTo(routes, destination);
+			if (active.length === 0 || active.some((r) => r.ospf !== "true")) reading.notOspf.push(`${from}→${to}`);
 			if (to !== "r2" && from !== "r2") {
 				reading.r1r3.push(...active.map((r) => `${from} ${r["immediate-gw"]?.split("%")[1] ?? "?"}`));
 			}
@@ -49,8 +48,8 @@ async function failover(lab: Lab, before: Reading): Promise<CheckResult> {
 	const cut = performance.now();
 	await lab.cable(DIRECT_CABLE, "down");
 	const good = (r: Reading) => r.unreachable.length === 0 && r.notOspf.length === 0 && list(r.r1r3) === VIA_R2;
-	const { value, seconds, inTime } = await settle(FAILOVER_MS, () => read(lab), good, cut);
-	return { check, pass: inTime, detail: `${seconds}s after the cut: unreachable ${list(value.unreachable)}; no OSPF route: ${list(value.notOspf)}; r1 and r3 use ${list(value.r1r3)}` };
+	const { value, seconds } = await settle(FAILOVER_MS, () => read(lab), good, cut);
+	return { check, pass: good(value), detail: `${seconds}s after the cut: unreachable ${list(value.unreachable)}; no OSPF route: ${list(value.notOspf)}; r1 and r3 use ${list(value.r1r3)}` };
 }
 
 const scenario: Scenario = {

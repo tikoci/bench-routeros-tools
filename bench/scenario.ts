@@ -72,6 +72,7 @@ export function layoutProblems(dir: string, scenario: Scenario): string[] {
 	for (const [cable, count] of ends) {
 		if (count !== 2) problems.push(`cable "${cable}" has ${count} end(s), not 2`);
 	}
+	if (new Set(scenario.checks).size !== scenario.checks.length) problems.push("a check is listed twice");
 	if (scenario.untouched.length === 0) problems.push("an untouched lab must fail at least one check");
 	for (const [name, checks] of Object.entries(scenario.broken)) {
 		if (checks.length === 0) problems.push(`broken/${name} must fail at least one check`);

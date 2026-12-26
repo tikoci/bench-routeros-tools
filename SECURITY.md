@@ -22,7 +22,7 @@ are synthetic. Vulnerabilities in RouterOS itself go to MikroTik.
 
 | Check | State |
 | --- | --- |
-| CodeQL, default setup (`javascript-typescript`, `actions`), Extended suite | enabled; the Python in `archive/` is frozen, doesn't run, and isn't scanned |
+| CodeQL, default setup, Extended suite | enabled for `actions`; `javascript-typescript` is pending, because GitHub accepts it only once `main` has some. The Python in `archive/` is frozen, doesn't run, and isn't scanned |
 | zizmor workflow audit, reported to code scanning | enabled |
 | Secret scanning with push protection | enabled |
 | Private vulnerability reporting | enabled |

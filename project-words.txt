@@ -2,6 +2,7 @@ BFD
 centrs
 chrs
 katex
+keymat
 koalaman
 loopbacks
 mikrotik
@@ -9,6 +10,7 @@ mlag
 networka
 ospf
 qcow
+qkd
 quickchr
 rhysd
 routeros

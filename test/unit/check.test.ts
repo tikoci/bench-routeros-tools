@@ -27,6 +27,7 @@ test("requireChecks refuses a missing, repeated or unknown check", () => {
 	expect(() => requireChecks([result("a", true)], ["a", "b"])).toThrow("must report: a, b");
 	expect(() => requireChecks([result("a", true), result("a", true)], ["a"])).toThrow("a, a");
 	expect(() => requireChecks([result("a", true), result("x", true)], ["a"])).toThrow("a, x");
+	expect(() => requireChecks([result("a, b", true)], ["a", "b"])).toThrow("must report");
 });
 
 test("a broken variant is the solution plus one mistake, and an alternative stands alone", () => {

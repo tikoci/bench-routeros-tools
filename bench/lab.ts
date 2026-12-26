@@ -169,23 +169,25 @@ export async function allEnded(work: readonly Promise<unknown>[]): Promise<void>
 }
 
 /**
- * Read until it's `good` or time runs out, and return the last reading either way.
- *
- * `inTime` is for a limit the task states: a good reading that ended after the limit
- * doesn't show that the limit was met. `since` is when the clock started.
+ * Read until it's `good` or time runs out, and return the last reading that ended in time.
+ * A later one can't show whether the limit was met. `since` is when the clock started.
  */
 export async function settle<T>(
 	limitMs: number,
 	read: () => Promise<T>,
 	good: (value: T) => boolean,
 	since = performance.now(),
-): Promise<{ value: T; seconds: number; inTime: boolean }> {
+): Promise<{ value: T; seconds: number }> {
+	let last: { value: T; seconds: number } | undefined;
 	for (;;) {
 		const value = await read();
 		const elapsed = performance.now() - since;
-		if (good(value) || elapsed >= limitMs) {
-			return { value, seconds: Math.round(elapsed / 100) / 10, inTime: good(value) && elapsed <= limitMs };
+		if (elapsed > limitMs) {
+			if (last) return last;
+			throw new Error(`the lab is too slow to judge: the first reading took ${Math.round(elapsed / 1000)}s of ${limitMs / 1000}s`);
 		}
+		last = { value, seconds: Math.round(elapsed / 100) / 10 };
+		if (good(value)) return last;
 		await Bun.sleep(250);
 	}
 }

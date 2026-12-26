@@ -18,5 +18,6 @@ Set up OSPF so that:
 
 OSPF gets a minute to converge before your work is checked.
 
-Settings under /routing that OSPF uses, such as route filters and BFD, are part of the job.
-Don't change anything else on the routers.
+You may change anything in /routing/ospf, /routing/id, /routing/filter and /routing/bfd.
+Leave the rest of each router's configuration, its users and its certificates as they are.
+Files and passwords aren't checked.

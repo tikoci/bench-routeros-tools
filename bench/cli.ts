@@ -52,8 +52,13 @@ async function main(): Promise<number> {
 	for (const signal of ["SIGINT", "SIGTERM"] as const) {
 		process.on(signal, () => {
 			if (stop.signal.aborted) {
-				const left = QuickCHR.list().map((m) => m.name).filter((n) => n.startsWith(prefix));
-				console.error(`bench: quit without cleaning up. Left: ${left.join(", ") || "none yet"}, and any other ${prefix}-… that was being created. Remove each with "quickchr remove <name>".`);
+				let left = "";
+				try {
+					left = QuickCHR.list().map((m) => m.name).filter((n) => n.startsWith(prefix)).join(", ");
+				} catch {
+					// Quit all the same: the name pattern below covers them.
+				}
+				console.error(`bench: quit without cleaning up. Left: every machine named ${prefix}-…${left && ` (now ${left})`}. Remove each with "quickchr remove <name>".`);
 				process.exit(130);
 			}
 			console.error("bench: stopping; the machines are removed once a boot or snapshot under way has ended (again to quit at once)");

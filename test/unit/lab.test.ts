@@ -98,18 +98,58 @@ describe("a lab removes", () => {
 		await expect(check(AbortSignal.abort())).rejects.toThrow();
 		expect(QuickCHR.add).not.toHaveBeenCalled();
 	});
+
+	test("and reports the first failure with every machine that is left", async () => {
+		fakeQuickchr({
+			start: async () => { throw new Error("no boot"); },
+			get: () => { throw new Error("bad machine.json"); },
+		});
+		const error = await check(new AbortController().signal).catch(String);
+		expect(error).toStartWith("Error: no boot; ");
+		for (const machine of ["0-r1", "0-r3", "1-r2"]) expect(error).toContain(`bench-x-${machine} (bad machine.json)`);
+	});
+
+	test("and still counts a stop that arrives meanwhile", async () => {
+		const stop = new AbortController();
+		fakeQuickchr({ start: async () => { throw new Error("no boot"); }, get: () => stop.abort(new Error("stopped")) });
+		await expect(check(stop.signal)).rejects.toThrow("stopped; no boot");
+	});
 });
 
 describe("settle", () => {
 	const good = (value: string) => value === "good";
 
-	test("a good reading that ends after the limit isn't in time", async () => {
-		const late = await settle(10, async () => { await Bun.sleep(30); return "good"; }, good);
-		expect(late).toMatchObject({ value: "good", inTime: false });
-		expect(await settle(1000, async () => "good", good)).toMatchObject({ inTime: true });
+	test("returns the last reading that ended in time", async () => {
+		let n = 0;
+		const read = async () => {
+			if (n++ === 0) return "bad";
+			await Bun.sleep(60);
+			return "good";
+		};
+		expect(await settle(280, read, good)).toMatchObject({ value: "bad" });
+	});
+
+	test("can't judge a lab whose first reading ends too late", async () => {
+		await expect(settle(1000, async () => "good", good, performance.now() - 2000)).rejects.toThrow("too slow to judge");
 	});
 
 	test("counts from when the clock started", async () => {
-		expect(await settle(1000, async () => "good", good, performance.now() - 2000)).toMatchObject({ seconds: 2, inTime: false });
+		expect(await settle(5000, async () => "good", good, performance.now() - 2000)).toMatchObject({ value: "good", seconds: 2 });
 	});
+});
+
+test("the OSPF grader ends every read before it reports that one failed", async () => {
+	let reading = 0;
+	const lab = {
+		rest: async (router: string) => {
+			reading++;
+			await Bun.sleep(router === "r1" ? 1 : 30);
+			reading--;
+			if (router === "r1") throw new Error("no answer");
+			return [];
+		},
+		pings: async () => true,
+	} as unknown as Lab;
+	await expect(scenario.grade(lab)).rejects.toThrow("no answer");
+	expect(reading).toBe(0);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { commands, exportChange, exportLines, pingReplies, unexportedLines } from "../../bench/routeros.ts";
+import { commands, exportChange, exportLines, pingReplies, routesTo, unexportedLines } from "../../bench/routeros.ts";
 
 describe("pingReplies", () => {
 	// Captured from RouterOS 7.25.3: the table comes before the count.
@@ -66,4 +66,23 @@ test("unexportedLines shows a changed user, and not a login", () => {
 	expect(unexportedLines("/user", [{ ...user, "last-logged-in": "2026-12-25 13:00:00" }])).toEqual(line);
 	expect(unexportedLines("/user", [{ ...user, comment: "x" }])).not.toEqual(line);
 	expect(() => unexportedLines("/user", { error: 400 })).toThrow("didn't return a list");
+});
+
+test("routesTo finds the routes that carry the traffic", () => {
+	const route = (dst: string, more = {}) => ({ "dst-address": dst, active: "true", "routing-table": "main", ...more });
+	const [byDefault, summary, host] = [route("0.0.0.0/0"), route("10.255.0.0/31"), route("10.255.0.3/32")];
+	const table = [byDefault, summary, host, route("fe80::/64"), { active: "true" }];
+	expect(routesTo(table, "10.255.0.1")).toEqual([summary]);
+	expect(routesTo(table, "10.255.0.3")).toEqual([host]);
+	expect(routesTo(table, "10.255.0.2")).toEqual([byDefault]);
+	expect(routesTo([host, host], "10.255.0.3")).toHaveLength(2);
+	expect(routesTo([route("10.255.0.3/32", { active: undefined }), route("10.255.0.3", { "routing-table": "x" })], "10.255.0.3")).toEqual([]);
+});
+
+test("exportLines leaves out the default keymat-provider, unless it was edited", () => {
+	const header = "# 2026-12-26 12:00:00 by RouterOS 7.25.3\r\n";
+	// Captured from RouterOS 7.25.3 and 7.24.8.
+	const line = "/system keymat-provider add disabled=yes key-size=0 name=default qkd-cache-size=0 qkd-certificate=*0 type=qkd";
+	expect(exportLines(`${header}${line}\r\n`)).toEqual([]);
+	expect(exportLines(`${header}${line.replace("disabled=yes", "disabled=no")}\r\n`)).toHaveLength(1);
 });

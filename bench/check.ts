@@ -44,9 +44,11 @@ export function cases(dir: string, scenario: Scenario): Case[] {
 
 /** Throw unless the grader reported each of the scenario's checks exactly once. */
 export function requireChecks(results: readonly CheckResult[], checks: readonly string[]): void {
-	const reported = results.map((r) => r.check).sort().join(", ");
-	const declared = [...checks].sort().join(", ");
-	if (reported !== declared) throw new Error(`the grader reported these checks: ${reported || "none"}; it must report: ${declared}`);
+	const reported = results.map((r) => r.check).sort();
+	const declared = [...checks].sort();
+	if (!Bun.deepEquals(reported, declared)) {
+		throw new Error(`the grader reported these checks: ${reported.join(", ") || "none"}; it must report: ${declared.join(", ")}`);
+	}
 }
 
 /** How the checks' results differ from what the case must fail. */
@@ -56,6 +58,8 @@ export function mismatches(results: readonly CheckResult[], mustFail: readonly s
 		...results.filter((r) => !r.pass && !mustFail.includes(r.check)).map((r) => `${r.check} failed but must pass (${r.detail})`),
 	];
 }
+
+const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 async function runCase(lab: Lab, scenario: Scenario, c: Case): Promise<CaseReport> {
 	const start = performance.now();
@@ -69,7 +73,7 @@ async function runCase(lab: Lab, scenario: Scenario, c: Case): Promise<CaseRepor
 		const problems = mismatches(checks, c.mustFail);
 		return report(problems.length === 0 ? "as expected" : "wrong", problems, checks);
 	} catch (error) {
-		return report("error", [error instanceof Error ? error.message : String(error)], []);
+		return report("error", [message(error)], []);
 	}
 }
 
@@ -95,10 +99,11 @@ export async function checkScenario(options: {
 
 	const labs = Array.from({ length: Math.min(options.labs, queue.length) }, (_, i) =>
 		new Lab({ prefix: `${prefix}-${i}`, dir, scenario, version, signal }));
+	const errors: unknown[] = [];
 	try {
 		// Each step waits for every lab: saving a snapshot stalls disk writes in all running
 		// VMs, and a RouterOS command that waits on one can time out. Restoring doesn't.
-		// It also means that nothing uses a machine any more when `finally` removes it.
+		// It also means that nothing uses a machine any more when it is removed below.
 		const step = async (what: string, act: (lab: Lab) => Promise<void>) => {
 			const start = performance.now();
 			await allEnded(labs.map(act));
@@ -117,10 +122,14 @@ export async function checkScenario(options: {
 				onCase(report);
 			}
 		}));
-		signal.throwIfAborted();
-	} finally {
-		await allEnded(labs.map((lab) => lab.remove()));
+	} catch (error) {
+		errors.push(error);
 	}
+	for (const removed of await Promise.allSettled(labs.map((lab) => lab.remove()))) {
+		if (removed.status === "rejected") errors.push(removed.reason);
+	}
+	if (signal.aborted && !errors.includes(signal.reason)) errors.unshift(signal.reason);
+	if (errors.length > 0) throw new Error(errors.map(message).join("; "));
 	reports.sort((a, b) => order.indexOf(a.case) - order.indexOf(b.case));
 	return { scenario: name, routeros, cases: reports };
 }
