@@ -12,20 +12,21 @@ export class Lab {
 	readonly #dir: string;
 	readonly #scenario: Scenario;
 	readonly #version: string;
+	readonly #signal: AbortSignal;
 	readonly #chrs = new Map<string, ChrInstance>();
 	readonly #startExports = new Map<string, string[]>();
 	/** Machines this lab created, by router. Only these are ever removed. */
 	readonly #created = new Map<string, string>();
-	/** Creates and boots that may still be running. */
-	#starting: Promise<unknown> = Promise.resolve();
 	/** The release the routers report, set by configure(). */
 	reportedVersion = "";
 
-	constructor(options: { prefix: string; dir: string; scenario: Scenario; version: string }) {
+	/** Once `signal` aborts, every operation but remove() throws its reason instead of starting. */
+	constructor(options: { prefix: string; dir: string; scenario: Scenario; version: string; signal: AbortSignal }) {
 		this.#prefix = options.prefix;
 		this.#dir = options.dir;
 		this.#scenario = options.scenario;
 		this.#version = options.version;
+		this.#signal = options.signal;
 	}
 
 	get routers(): string[] {
@@ -33,7 +34,7 @@ export class Lab {
 	}
 
 	async boot(): Promise<void> {
-		const starting = this.#each(async (router) => {
+		await this.#each(async (router) => {
 			const cables = this.#scenario.routers[router] ?? [];
 			// add() refuses a name that exists; start() would take that machine over.
 			const { name } = await QuickCHR.add({
@@ -46,10 +47,9 @@ export class Lab {
 				onProgress: () => {},
 			});
 			this.#created.set(router, name);
+			this.#signal.throwIfAborted();
 			this.#chrs.set(router, await QuickCHR.start({ name, onProgress: () => {} }));
 		});
-		this.#starting = starting.catch(() => {});
-		await starting;
 	}
 
 	/** Apply lab/ and remember the configuration it gives. */
@@ -134,15 +134,21 @@ export class Lab {
 		return changes;
 	}
 
-	/** Remove the machines this lab created, once none is still being created or booted. */
+	/** Remove the machines this lab created. Call it once every other operation has ended. */
 	async remove(): Promise<void> {
-		await this.#starting;
-		const results = await Promise.allSettled([...this.#created.values()].map((name) => QuickCHR.get(name)?.remove()));
-		const failed = results.flatMap((r) => (r.status === "rejected" ? [String(r.reason)] : []));
-		if (failed.length > 0) throw new Error(`couldn't remove ${this.#prefix}: ${failed.join("; ")}`);
+		const failed: string[] = [];
+		await Promise.all([...this.#created.values()].map(async (name) => {
+			try {
+				await QuickCHR.get(name)?.remove();
+			} catch (error) {
+				failed.push(`${name} (${error instanceof Error ? error.message : String(error)})`);
+			}
+		}));
+		if (failed.length > 0) throw new Error(`these machines are left, remove them with "quickchr remove <name>": ${failed.join("; ")}`);
 	}
 
 	#chr(router: string): ChrInstance {
+		this.#signal.throwIfAborted();
 		const chr = this.#chrs.get(router);
 		if (!chr) throw new Error(`router "${router}" isn't running`);
 		return chr;
@@ -150,9 +156,15 @@ export class Lab {
 
 	/** Do something on every router at once, and let all finish before reporting a failure. */
 	async #each(work: (router: string) => Promise<void>): Promise<void> {
-		for (const result of await Promise.allSettled(this.routers.map(work))) {
-			if (result.status === "rejected") throw result.reason;
-		}
+		this.#signal.throwIfAborted();
+		await allEnded(this.routers.map(work));
+	}
+}
+
+/** Like Promise.all, but a failure is thrown only once nothing is running any more. */
+export async function allEnded(work: readonly Promise<unknown>[]): Promise<void> {
+	for (const result of await Promise.allSettled(work)) {
+		if (result.status === "rejected") throw result.reason;
 	}
 }
 

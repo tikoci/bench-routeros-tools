@@ -4,7 +4,7 @@
  * every alternative answer none.
  */
 import { join } from "node:path";
-import { Lab } from "./lab.ts";
+import { allEnded, Lab } from "./lab.ts";
 import { alternatives, type CheckResult, type Scenario } from "./scenario.ts";
 
 export interface Case {
@@ -78,51 +78,48 @@ export async function checkScenario(options: {
 	dir: string;
 	scenario: Scenario;
 	version: string;
+	/** Starts every machine's name. Unique to the run, so that it can't match a machine left by another. */
+	prefix: string;
 	/** Copies of the lab to spread the cases over. */
 	labs: number;
+	/** Ends the run at the next lab operation, removes the machines and throws the signal's reason. */
 	signal: AbortSignal;
 	onCase: (report: CaseReport) => void;
 	onProgress: (message: string) => void;
 }): Promise<ScenarioReport> {
-	const { name, dir, scenario, version, signal, onCase, onProgress } = options;
+	const { name, dir, scenario, version, prefix, signal, onCase, onProgress } = options;
 	const queue = cases(dir, scenario);
 	const order = queue.map((c) => c.name);
 	const reports: CaseReport[] = [];
 	let routeros = version;
 
-	// Random, not the process ID: a reused one could match a machine an earlier run left.
-	const run = crypto.randomUUID().slice(0, 8);
 	const labs = Array.from({ length: Math.min(options.labs, queue.length) }, (_, i) =>
-		new Lab({ prefix: `bench-${run}-${i}`, dir, scenario, version }));
+		new Lab({ prefix: `${prefix}-${i}`, dir, scenario, version, signal }));
 	try {
 		// Each step waits for every lab: saving a snapshot stalls disk writes in all running
 		// VMs, and a RouterOS command that waits on one can time out. Restoring doesn't.
+		// It also means that nothing uses a machine any more when `finally` removes it.
 		const step = async (what: string, act: (lab: Lab) => Promise<void>) => {
-			signal.throwIfAborted();
 			const start = performance.now();
-			await Promise.all(labs.map(act));
+			await allEnded(labs.map(act));
+			signal.throwIfAborted();
 			onProgress(`${what} (${Math.round((performance.now() - start) / 1000)}s)`);
 		};
-		const work = (async () => {
-			await step(`booted ${labs.length} lab(s)`, (lab) => lab.boot());
-			await step("configured", (lab) => lab.configure());
-			await step("saved snapshots", (lab) => lab.snapshot());
-			routeros = labs[0]?.reportedVersion ?? version;
-			await Promise.all(labs.map(async (lab) => {
-				for (let c = queue.shift(); c && !signal.aborted; c = queue.shift()) {
-					const report = await runCase(lab, scenario, c);
-					if (signal.aborted) return;
-					reports.push(report);
-					onCase(report);
-				}
-			}));
-		})();
-		const stopped = new Promise<never>((_, reject) => {
-			signal.addEventListener("abort", () => reject(new Error("stopped")), { once: true });
-		});
-		await Promise.race([work, stopped]);
+		await step(`booted ${labs.length} lab(s)`, (lab) => lab.boot());
+		await step("configured", (lab) => lab.configure());
+		await step("saved snapshots", (lab) => lab.snapshot());
+		routeros = labs[0]?.reportedVersion ?? version;
+		await allEnded(labs.map(async (lab) => {
+			for (let c = queue.shift(); c && !signal.aborted; c = queue.shift()) {
+				const report = await runCase(lab, scenario, c);
+				if (signal.aborted) return;
+				reports.push(report);
+				onCase(report);
+			}
+		}));
+		signal.throwIfAborted();
 	} finally {
-		await Promise.all(labs.map((lab) => lab.remove()));
+		await allEnded(labs.map((lab) => lab.remove()));
 	}
 	reports.sort((a, b) => order.indexOf(a.case) - order.indexOf(b.case));
 	return { scenario: name, routeros, cases: reports };

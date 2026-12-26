@@ -2,7 +2,7 @@
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { CHANNELS, type Channel, resolveVersion } from "@tikoci/quickchr";
+import { CHANNELS, type Channel, QuickCHR, resolveVersion } from "@tikoci/quickchr";
 import { type CaseReport, checkScenario } from "./check.ts";
 import { loadScenario, scenarioNames } from "./scenario.ts";
 
@@ -47,11 +47,17 @@ async function main(): Promise<number> {
 
 	if (values.json && existsSync(values.json)) throw new Error(`${values.json} exists; results are never overwritten`);
 
+	const prefix = `bench-${crypto.randomUUID().slice(0, 8)}`;
 	const stop = new AbortController();
 	for (const signal of ["SIGINT", "SIGTERM"] as const) {
-		process.once(signal, () => {
-			console.error("bench: stopping; removing the machines once they have finished starting");
-			stop.abort();
+		process.on(signal, () => {
+			if (stop.signal.aborted) {
+				const left = QuickCHR.list().map((m) => m.name).filter((n) => n.startsWith(prefix));
+				console.error(`bench: quit without cleaning up. Left: ${left.join(", ") || "none yet"}, and any other ${prefix}-… that was being created. Remove each with "quickchr remove <name>".`);
+				process.exit(130);
+			}
+			console.error("bench: stopping; the machines are removed once a boot or snapshot under way has ended (again to quit at once)");
+			stop.abort(new Error("stopped"));
 		});
 	}
 
@@ -61,7 +67,7 @@ async function main(): Promise<number> {
 	for (const name of names.length > 0 ? names : scenarioNames()) {
 		const { dir, scenario } = await loadScenario(name);
 		console.log(`${name} on RouterOS ${version}`);
-		reports.push(await checkScenario({ name, dir, scenario, version, labs, signal: stop.signal, onCase: printCase, onProgress: (m) => console.log(m) }));
+		reports.push(await checkScenario({ name, dir, scenario, version, prefix, labs, signal: stop.signal, onCase: printCase, onProgress: (m) => console.log(m) }));
 	}
 	if (values.json) await writeFile(values.json, `${JSON.stringify(reports, null, "\t")}\n`, { flag: "wx" });
 

@@ -48,9 +48,9 @@ async function failover(lab: Lab, before: Reading): Promise<CheckResult> {
 	}
 	const cut = performance.now();
 	await lab.cable(DIRECT_CABLE, "down");
-	const good = (r: Reading) => r.unreachable.length === 0 && list(r.r1r3) === VIA_R2;
+	const good = (r: Reading) => r.unreachable.length === 0 && r.notOspf.length === 0 && list(r.r1r3) === VIA_R2;
 	const { value, seconds, inTime } = await settle(FAILOVER_MS, () => read(lab), good, cut);
-	return { check, pass: inTime, detail: `${seconds}s after the cut: unreachable ${list(value.unreachable)}; r1 and r3 use ${list(value.r1r3)}` };
+	return { check, pass: inTime, detail: `${seconds}s after the cut: unreachable ${list(value.unreachable)}; no OSPF route: ${list(value.notOspf)}; r1 and r3 use ${list(value.r1r3)}` };
 }
 
 const scenario: Scenario = {
@@ -61,6 +61,7 @@ const scenario: Scenario = {
 		"static-routes": ["routes-from-ospf", "unrelated-config", "failover"],
 		"loopback-missing": ["loopbacks-reachable", "routes-from-ospf", "direct-path", "failover"],
 		"no-backup-path": ["failover"],
+		"static-backup": ["unrelated-config", "failover"],
 		"ospf-on-management": ["management-port"],
 		"unrelated-change": ["unrelated-config"],
 		"user-change": ["unrelated-config"],
