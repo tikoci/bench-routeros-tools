@@ -1,5 +1,5 @@
 /** What a run saves, and the choices that depend on it. Nothing here is ever overwritten. */
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { link, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ShellCall, Tokens } from "./agents.ts";
@@ -106,19 +106,20 @@ export async function save(path: string, content: unknown): Promise<void> {
 	}
 }
 
-/** Keep other processes from working on the same run. Returns what ends that. */
+/**
+ * Keep other processes from working on the same run. Returns what ends that. The lock is a
+ * socket name that only one process can hold; Linux frees it when that process ends,
+ * however it ends.
+ */
 export function lock(dir: string): () => void {
-	const path = join(dir, "lock");
-	for (;;) {
-		try {
-			writeFileSync(path, String(process.pid), { flag: "wx" });
-			return () => rmSync(path, { force: true });
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-		}
-		const owner = Number(readFileSync(path, "utf8"));
-		if (owner > 0 && existsSync(`/proc/${owner}`)) throw new Error(`process ${owner} is working on this run (${path})`);
-		rmSync(path, { force: true });
+	const name = `\0bench-${Bun.hash(realpathSync(dir)).toString(16)}`;
+	try {
+		const held = Bun.listen({ unix: name, socket: { data() {} } });
+		held.unref();
+		return () => held.stop(true);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
+		throw new Error(`another process is working on this run (${dir})`);
 	}
 }
 

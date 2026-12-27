@@ -118,6 +118,7 @@ export function judge(ended: { transcript: Pick<Transcript, "finished" | "error"
 	const { transcript, timedOut, relay } = ended;
 	if (transcript.finished) return { outcome: "graded" };
 	if (relay?.failure) return { outcome: "error", error: relay.failure };
+	// The model never got to act, so whatever went wrong isn't its doing.
 	if (relay?.answered === 0) return { outcome: "error", error: "the agent never got an answer from its model" };
 	if (timedOut) return { outcome: "graded" };
 	return { outcome: "unclear", error: `the agent ended early: ${transcript.error ?? "it didn't say why"}` };

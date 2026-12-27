@@ -7,7 +7,10 @@ const median = (values: readonly number[]): number => {
 	return sorted.length % 2 === 1 ? (sorted[Math.floor(middle)] ?? 0) : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
 };
 const thousands = (n: number) => `${Math.round(n / 1000)}k`;
-const time = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
+const time = (seconds: number) => {
+	const whole = Math.round(seconds);
+	return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+};
 const row = (cells: readonly (string | number)[]) => `| ${cells.join(" | ")} |`;
 const table = (head: readonly string[], rows: readonly (string | number)[][]) =>
 	[row(head), row(head.map(() => "---")), ...rows.map(row)].join("\n");

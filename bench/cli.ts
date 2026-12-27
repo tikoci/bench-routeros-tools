@@ -112,7 +112,7 @@ async function run(scenario: string, options: Omit<Plan, "scenario" | "sessions"
 		scenario, routeros: await exactVersion(options.routeros), agent, agentVersion: await agentVersion(takesIt, agent), model, effort, minutes, sessions, inputs: await inputsHash(scenario),
 		commit: (await must(["git", "describe", "--always", "--dirty", "--abbrev=12"], { cwd: import.meta.dir })).trim(), created,
 	};
-	const name = `${created.slice(0, 16).replace(/[-:]/g, "").replace("T", "-")}-${scenario}-${model === "none" ? agent : model}`;
+	const name = `${created.slice(0, 19).replace(/[-:]/g, "").replace("T", "-")}-${scenario}-${model === "none" ? agent : model}`;
 	// The reference solution's runs are trials, not results.
 	const dir = agent === "reference" ? join(import.meta.dir, "..", ".scratch", "results", name) : join(RESULTS_DIR, name);
 	await mkdir(dirname(dir), { recursive: true });
@@ -160,6 +160,7 @@ async function main(): Promise<number> {
 	};
 	const [target] = rest;
 	const maxUsed = count("max-used") / 100;
+	if (maxUsed > 1) throw new Error("--max-used takes a percentage up to 100");
 	if (command === "check") return check(rest, { routeros: values.routeros, labs: count("labs"), json: values.json });
 	if (command === "run" && target !== undefined && rest.length === 1) {
 		return run(target, {

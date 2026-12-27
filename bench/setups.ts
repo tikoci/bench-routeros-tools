@@ -54,7 +54,9 @@ export async function installed(name: string, build: (dir: string) => Promise<vo
 		await rename(dir, target);
 	} catch (error) {
 		await rm(dir, { recursive: true, force: true });
-		throw error;
+		// Another run may have built the same tool meanwhile. Then its copy is the one to use.
+		const { code } = error as NodeJS.ErrnoException;
+		if (!["ENOTEMPTY", "EEXIST"].includes(code ?? "") || !existsSync(target)) throw error;
 	}
 	return target;
 }

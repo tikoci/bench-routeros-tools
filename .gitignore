@@ -23,4 +23,3 @@ archive/2026-06/data/live_cache/
 .tools/
 
 # Held while a run is worked on
-results/*/lock

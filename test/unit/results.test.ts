@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { report } from "../../bench/report.ts";
@@ -75,9 +75,12 @@ test("one process at a time works on a run, and a dead one doesn't block it", as
 	const unlock = lock(dir);
 	expect(() => lock(dir)).toThrow("is working on this run");
 	unlock();
-	await writeFile(join(dir, "lock"), "999999999");
+	const other = Bun.spawn([process.execPath, "-e", `import { lock } from ${JSON.stringify(join(import.meta.dir, "../../bench/results.ts"))}; lock(${JSON.stringify(dir)}); console.log("held"); setInterval(() => {}, 1000)`], { stdout: "pipe" });
+	await other.stdout.getReader().read();
+	expect(() => lock(dir)).toThrow("is working on this run");
+	other.kill("SIGKILL");
+	await other.exited;
 	lock(dir)();
-	expect(await Bun.file(join(dir, "lock")).exists()).toBe(false);
 });
 
 test("the report counts errors apart, and leaves unclear sessions out of the score", () => {
