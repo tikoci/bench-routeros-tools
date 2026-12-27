@@ -1,8 +1,9 @@
 /** What a run saves, and the choices that depend on it. Nothing here is ever overwritten. */
-import { existsSync, readdirSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { link, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Limit, Tokens, ToolCall } from "./agents.ts";
+import type { ShellCall, Tokens } from "./agents.ts";
+import type { Limit } from "./relay.ts";
 import type { CheckResult } from "./scenario.ts";
 
 export const RESULTS_DIR = join(import.meta.dir, "..", "results");
@@ -13,12 +14,14 @@ export interface Plan {
 	/** An exact version, so that a resumed run gets the same one. */
 	routeros: string;
 	agent: string;
+	/** A run can't be resumed with another one. */
+	agentVersion: string;
 	model: string;
 	effort: string;
 	minutes: number;
 	/** Setups in the order they run, one per session. */
 	sessions: string[];
-	/** Of the task, the lab, the grader and the setups. A run can't be resumed once they change. */
+	/** Of the task, the lab, the grader, the setups and the packages. A run can't be resumed once they change. */
 	inputs: string;
 	commit: string;
 	created: string;
@@ -26,11 +29,12 @@ export interface Plan {
 
 /**
  * graded: the agent finished or ran out of time, and the grader judged the network.
- * ungradable: the agent finished, but the grader couldn't read the network. The agent may
- * have cut it off, so a person has to look; running it again would hide that.
- * error: the agent didn't get to finish. The session says nothing and runs again.
+ * unclear: the network couldn't be read afterwards, or the agent ended early while its model
+ * worked. It may have cut the routers off or stopped itself, so a person has to look;
+ * running it again would hide that.
+ * error: the model's API failed. The session says nothing and runs again.
  */
-export type Outcome = "graded" | "ungradable" | "error";
+export type Outcome = "graded" | "unclear" | "error";
 
 export interface Session {
 	setup: string;
@@ -45,14 +49,14 @@ export interface Session {
 	timedOut: boolean;
 	models: string[];
 	tokens?: Tokens | undefined;
-	/** Commands and other tool calls. */
+	/** Requests that the model answered. */
+	requests: number;
+	/** Shell commands the agent ran. */
 	calls: number;
-	/** Calls that use the setup's tool. */
+	/** Those that use the setup's tool. */
 	toolCalls: number;
-	/** Calls that hold a command which RouterOS turned down. */
+	/** Those with a RouterOS command that was turned down. */
 	rejected: number;
-	/** Hosts it tried to reach in vain. */
-	refusedHosts: string[];
 	limits: Limit[];
 	versions: Record<string, string>;
 	finalMessage: string;
@@ -64,10 +68,10 @@ export function sessionOrder(setups: readonly string[], rounds: number): string[
 }
 
 /** Messages with which RouterOS, or centrs on its behalf, turns down a command. */
-const REJECTED = /bad command name|no such command|syntax error|expected end of command|expected command name|input does not match any value|no such item|unknown parameter|ambiguous value|invalid value|value of [\w-]+ (expects|must|contains|out of)|\bfailure: |"error":\s?[45]\d\d|"code":\s?"(validation|routeros)\//;
+const REJECTED = /bad command name|no such command|syntax error|expected end of command|expected command name|input does not match any value|no such item|unknown parameter|ambiguous value|invalid value|value of [\w-]+ (expects|must|contains|out of)|\bfailure: |requested URL returned error: [45]\d\d|"error":\s?[45]\d\d|"code":\s?"(validation|routeros)\//;
 
 /** Whether a router turned something down. Skills quote the same messages, so only calls that reach for a router count. */
-export const isRejection = ({ command, output }: ToolCall): boolean =>
+export const isRejection = ({ command, output }: ShellCall): boolean =>
 	/\b(ssh|curl|centrs|nw)\b/.test(command) && !/SKILL\.md|\/skills\//.test(command) && REJECTED.test(output);
 
 /** The windows in which at least `share` of the allowance is used and that haven't been reset since. */
@@ -91,15 +95,38 @@ export async function newAttempt(dir: string, index: number, setup: string): Pro
 	return path;
 }
 
+/** Write a new file. It exists complete or not at all, even if this process is killed. */
 export async function save(path: string, content: unknown): Promise<void> {
-	await writeFile(path, typeof content === "string" ? content : `${JSON.stringify(content, null, "\t")}\n`, { flag: "wx" });
+	const part = `${path}.${crypto.randomUUID()}.part`;
+	try {
+		await writeFile(part, typeof content === "string" ? content : `${JSON.stringify(content, null, "\t")}\n`);
+		await link(part, path); // unlike rename(), it refuses to replace a file
+	} finally {
+		await rm(part, { force: true });
+	}
+}
+
+/** Keep other processes from working on the same run. Returns what ends that. */
+export function lock(dir: string): () => void {
+	const path = join(dir, "lock");
+	for (;;) {
+		try {
+			writeFileSync(path, String(process.pid), { flag: "wx" });
+			return () => rmSync(path, { force: true });
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+		}
+		const owner = Number(readFileSync(path, "utf8"));
+		if (owner > 0 && existsSync(`/proc/${owner}`)) throw new Error(`process ${owner} is working on this run (${path})`);
+		rmSync(path, { force: true });
+	}
 }
 
 export async function readPlan(dir: string): Promise<Plan> {
 	return (await Bun.file(join(dir, "plan.json")).json()) as Plan;
 }
 
-/** Every attempt that ended, in order. An attempt that was cut off has no session.json. */
+/** Every attempt that ended, in the order they ran. An attempt that was cut off has no session.json. */
 export async function readSessions(dir: string): Promise<{ index: number; session: Session }[]> {
 	if (!existsSync(join(dir, "sessions"))) return [];
 	const found: { index: number; session: Session }[] = [];
@@ -107,10 +134,15 @@ export async function readSessions(dir: string): Promise<{ index: number; sessio
 		const file = Bun.file(join(dir, "sessions", name, "session.json"));
 		if (await file.exists()) found.push({ index: Number.parseInt(name, 10) - 1, session: (await file.json()) as Session });
 	}
-	return found;
+	return found.sort((a, b) => a.session.started.localeCompare(b.session.started));
 }
 
-/** The sessions that have no usable result yet. */
+/** The latest reading of each limit. A session that never reached the model has none. */
+export function latestLimits(sessions: readonly Pick<Session, "limits">[]): Limit[] {
+	return [...new Map(sessions.flatMap((s) => s.limits).map((l) => [l.window, l])).values()];
+}
+
+/** The planned sessions that still have to run. */
 export function unfinished(plan: Plan, sessions: readonly { index: number; session: Session }[]): { index: number; setup: string }[] {
 	const done = new Set(sessions.filter((s) => s.session.outcome !== "error").map((s) => s.index));
 	return plan.sessions.map((setup, index) => ({ index, setup })).filter(({ index }) => !done.has(index));

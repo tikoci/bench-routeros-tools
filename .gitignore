@@ -21,3 +21,6 @@ archive/2026-06/data/live_cache/
 
 # Tools installed for the setups
 .tools/
+
+# Held while a run is worked on
+results/*/lock

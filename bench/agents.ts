@@ -1,22 +1,15 @@
 /** The agents that can take a scenario: how to start each, and how to read what it did. */
-import { chmod, mkdir, realpath, writeFile } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { Mount } from "./sandbox.ts";
+import type { Limit, Upstream } from "./relay.ts";
+import { API, type Mount } from "./sandbox.ts";
 
-export interface ToolCall {
-	/** The shell command, or the tool's name for any other tool. */
+/** A shell command that the agent ran. Its other tools, which differ between agents, aren't counted. */
+export interface ShellCall {
 	command: string;
+	/** Empty when the agent was stopped before the command ended. */
 	output: string;
-}
-
-/** A share of the subscription's allowance. */
-export interface Limit {
-	window: "5 hours" | "week";
-	/** 0 to 1. */
-	used: number;
-	/** ISO 8601. */
-	resetsAt: string;
 }
 
 export interface Tokens {
@@ -33,12 +26,9 @@ export interface Transcript {
 	finished: boolean;
 	/** Why not, when the agent said so. */
 	error?: string | undefined;
-	/** The models that answered: a fallback shows here. */
-	models: string[];
-	calls: ToolCall[];
+	calls: ShellCall[];
 	/** Absent when the agent was stopped before it reported them. */
 	tokens?: Tokens | undefined;
-	limits: Limit[];
 	finalMessage: string;
 }
 
@@ -46,23 +36,18 @@ export interface Launch {
 	mounts: Mount[];
 	env: Record<string, string>;
 	command: string[];
-	/** Text that must not be saved. */
-	secrets: string[];
+	/** Prints the agent's version. It also proves that the program starts in the sandbox. */
+	versionCommand: string[];
 }
 
 export interface Agent {
 	defaultModel: string;
-	/** Hosts its model's API is on. */
-	hosts: string[];
+	/** Its model. An agent without one is given no way out at all. */
+	upstream?: Upstream;
 	/** Where it looks for skills, from its home directory. */
 	skillsDir: string;
-	version(): Promise<string>;
-	/** Sign in and write its settings in `home`. Throws if the sign-in would run out within `minutes`. */
-	prepare(options: { home: string; model: string; effort: string; minutes: number }): Promise<Launch>;
-	/** `sessionLog`: what the agent itself saved in its home directory, if anything. */
-	read(output: readonly string[], sessionLog: readonly string[]): Transcript;
-	/** Where in the home directory that log is. */
-	sessionLogs?: string;
+	launch(options: { model: string; effort: string }): Promise<Launch>;
+	read(output: readonly string[]): Transcript;
 }
 
 type Json = Record<string, unknown>;
@@ -82,12 +67,6 @@ function events(lines: readonly string[]): Json[] {
 	});
 }
 
-async function versionOf(command: string): Promise<string> {
-	const run = Bun.spawnSync([command, "--version"]);
-	if (!run.success) throw new Error(`${command} --version failed`);
-	return /\d+\.\d+\.\d+\S*/.exec(run.stdout.toString())?.[0] ?? "unknown";
-}
-
 /** The program itself: `which` may find the shim of a version manager, which doesn't work in the sandbox. */
 async function program(name: string): Promise<string> {
 	const found = Bun.which(name);
@@ -99,116 +78,123 @@ async function program(name: string): Promise<string> {
 	return realpath(real.stdout.toString().trim());
 }
 
-function requireTime(agent: string, expires: number, minutes: number): void {
-	const left = Math.floor((expires - Date.now()) / 60_000);
-	if (left < minutes) throw new Error(`the ${agent} sign-in runs out in ${left} minutes and the sandbox can't renew it: use ${agent} once, then resume`);
-}
-
 /** The time a JSON web token expires, in milliseconds. */
 export function tokenExpiry(token: string): number {
 	const claims = object(JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()));
 	return number(claims.exp) * 1000;
 }
 
-const CLAUDE_TOOLS = "Bash,Read,Edit,Write,Glob,Grep,Skill";
+function requireValid(agent: string, expires: number): void {
+	if (expires < Date.now() + 60_000) throw new Error(`the ${agent} sign-in has run out: use ${agent} once to renew it`);
+}
+
+/** A limit from two header values: the share used, and when it resets in seconds since 1970. */
+function limit(window: Limit["window"], used: number, resetsAt: string | null): Limit[] {
+	return resetsAt === null || Number.isNaN(used) ? [] : [{ window, used, resetsAt: new Date(Number(resetsAt) * 1000).toISOString() }];
+}
 
 const claude: Agent = {
 	defaultModel: "claude-sonnet-5-6",
-	hosts: ["api.anthropic.com"],
 	skillsDir: ".claude/skills",
-	version: async () => versionOf(await program("claude")),
 
-	async prepare({ home, model, effort, minutes }) {
-		const saved = object(await Bun.file(join(homedir(), ".claude", ".credentials.json")).json());
-		const login = object(saved.claudeAiOauth);
-		requireTime("claude", number(login.expiresAt), minutes);
-		await mkdir(join(home, ".claude"), { recursive: true });
-		// Without the refresh token: using it in here would sign the maintainer out.
-		const { refreshToken: _, refreshTokenExpiresAt: __, ...session } = login;
-		await writeFile(join(home, ".claude", ".credentials.json"), JSON.stringify({ claudeAiOauth: session }), { mode: 0o600 });
+	upstream: {
+		origin: "https://api.anthropic.com",
+		path: "/v1/messages",
+		localTools: /^custom$/,
+		async signIn() {
+			const login = object(object(await Bun.file(join(homedir(), ".claude", ".credentials.json")).json()).claudeAiOauth);
+			requireValid("claude", number(login.expiresAt));
+			return { authorization: `Bearer ${text(login.accessToken)}` };
+		},
+		limits: (headers) => ([["5h", "5 hours"], ["7d", "week"]] as const).flatMap(([key, window]) => {
+			const field = (name: string) => headers.get(`anthropic-ratelimit-unified-${key}-${name}`);
+			return limit(window, field("status") === "rejected" ? 1 : Number(field("utilization") ?? Number.NaN), field("reset"));
+		}),
+	},
+
+	async launch({ model, effort }) {
 		return {
 			mounts: [{ from: await program("claude"), to: "/opt/agent/claude" }],
-			env: { DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
+			env: {
+				ANTHROPIC_BASE_URL: API,
+				CLAUDE_CODE_OAUTH_TOKEN: "added-by-the-relay",
+				DISABLE_AUTOUPDATER: "1",
+				CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+			},
 			command: [
-				"/opt/agent/claude", "-p", "--model", model, "--effort", effort,
-				"--output-format", "stream-json", "--verbose",
-				// No web tools, no subagents, and no connectors from the maintainer's account.
-				"--tools", CLAUDE_TOOLS, "--strict-mcp-config", "--permission-mode", "bypassPermissions",
+				"/opt/agent/claude", "-p", "--model", model, "--effort", effort, "--output-format", "stream-json", "--verbose",
+				// No web tools and no subagents.
+				"--tools", "Bash,Read,Edit,Write,Glob,Grep,Skill", "--strict-mcp-config", "--permission-mode", "bypassPermissions",
 			],
-			secrets: [text(login.accessToken)],
+			versionCommand: ["/opt/agent/claude", "--version"],
 		};
 	},
 
 	read(output) {
-		const calls = new Map<string, ToolCall>();
-		const limits = new Map<Limit["window"], Limit>();
-		const result: Transcript = { finished: false, models: [], calls: [], limits: [], finalMessage: "" };
+		const calls = new Map<string, ShellCall>();
+		const result: Transcript = { finished: false, calls: [], finalMessage: "" };
 		for (const event of events(output)) {
 			for (const block of list(object(event.message).content).map(object)) {
-				if (block.type === "tool_use") {
-					const command = block.name === "Bash" ? text(object(block.input).command) : `${text(block.name)} ${JSON.stringify(block.input)}`;
-					calls.set(text(block.id), { command, output: "" });
-				}
+				if (block.type === "tool_use" && block.name === "Bash") calls.set(text(block.id), { command: text(object(block.input).command), output: "" });
 				const call = block.type === "tool_result" ? calls.get(text(block.tool_use_id)) : undefined;
 				if (call) call.output = text(block.content) || list(block.content).map((part) => text(object(part).text)).join("\n");
-			}
-			if (event.type === "rate_limit_event") {
-				const info = object(event.rate_limit_info);
-				const windows = object(info.unifiedWindows);
-				for (const [key, window] of [["five_hour", "5 hours"], ["seven_day", "week"]] as const) {
-					if (!(key in windows)) continue;
-					const { utilization, resetsAt } = object(windows[key]);
-					limits.set(window, { window, used: number(utilization), resetsAt: new Date(number(resetsAt) * 1000).toISOString() });
-				}
 			}
 			if (event.type === "result") {
 				result.finished = event.is_error === false;
 				result.finalMessage = text(event.result);
 				if (!result.finished) result.error = text(event.result) || text(event.subtype) || "unknown";
-				const usage = Object.entries(object(event.modelUsage)).map(([model, u]) => ({ model, u: object(u) }));
-				const sum = (field: string) => usage.reduce((total, { u }) => total + number(u[field]), 0);
-				result.models = usage.map(({ model }) => model).sort();
+				const usage = Object.values(object(event.modelUsage)).map(object);
+				const sum = (field: string) => usage.reduce((total, u) => total + number(u[field]), 0);
 				result.tokens = { input: sum("inputTokens"), cacheRead: sum("cacheReadInputTokens"), cacheWrite: sum("cacheCreationInputTokens"), output: sum("outputTokens") };
 			}
 		}
-		return { ...result, calls: [...calls.values()], limits: [...limits.values()] };
+		return { ...result, calls: [...calls.values()] };
 	},
 };
 
 const codex: Agent = {
 	defaultModel: "gpt-6.2-sol",
-	hosts: ["chatgpt.com"],
 	skillsDir: ".agents/skills",
-	sessionLogs: ".codex/sessions",
-	version: async () => versionOf(await program("codex")),
 
-	async prepare({ home, model, effort, minutes }) {
-		const saved = object(await Bun.file(join(homedir(), ".codex", "auth.json")).json());
-		const tokens = object(saved.tokens);
-		requireTime("codex", tokenExpiry(text(tokens.access_token)), minutes);
-		await mkdir(join(home, ".codex"), { recursive: true });
-		// Without the refresh token, for the same reason as above.
-		await writeFile(join(home, ".codex", "auth.json"), JSON.stringify({ ...saved, tokens: { ...tokens, refresh_token: "" } }), { mode: 0o600 });
+	upstream: {
+		origin: "https://chatgpt.com",
+		path: "/backend-api/codex/responses",
+		localTools: /^(function|custom|namespace)$/,
+		async signIn() {
+			const tokens = object(object(await Bun.file(join(homedir(), ".codex", "auth.json")).json()).tokens);
+			const token = text(tokens.access_token);
+			if (token === "") throw new Error("codex isn't signed in with a ChatGPT subscription");
+			requireValid("codex", tokenExpiry(token));
+			return { authorization: `Bearer ${token}`, "chatgpt-account-id": text(tokens.account_id) };
+		},
+		limits: (headers) => ["primary", "secondary"].flatMap((key) => {
+			const field = (name: string) => headers.get(`x-codex-${key}-${name}`);
+			return limit(Number(field("window-minutes")) > 300 ? "week" : "5 hours", Number(field("used-percent") ?? Number.NaN) / 100, field("reset-at"));
+		}),
+	},
+
+	async launch({ model, effort }) {
+		const provider = `{ name = "relay", base_url = "${API}/backend-api/codex", wire_api = "responses", requires_openai_auth = false }`;
 		return {
 			mounts: [{ from: dirname(dirname(await program("codex"))), to: "/opt/agent" }],
 			env: {},
 			command: [
 				"/opt/agent/bin/codex", "exec", "--json", "--skip-git-repo-check", "--model", model, "--effort", effort,
 				"--dangerously-bypass-approvals-and-sandbox", // bubblewrap is the sandbox
+				"-c", 'model_provider="relay"', "-c", `model_providers.relay=${provider}`,
 				// `apps` are the connectors on the maintainer's ChatGPT account.
-				"--web-search", "disabled", "--disable", "apps", "--disable", "plugins", "--no-subagents", "--no-read-memories", "-",
+				"--web-search", "disabled", "--disable", "apps", "--disable", "plugins", "--disable", "image_generation", "--no-subagents", "--no-read-memories", "-",
 			],
-			secrets: [text(tokens.access_token), text(tokens.id_token), text(tokens.account_id)].filter((s) => s !== ""),
+			versionCommand: ["/opt/agent/bin/codex", "--version"],
 		};
 	},
 
-	read(output, sessionLog) {
-		const result: Transcript = { finished: false, models: [], calls: [], limits: [], finalMessage: "" };
+	read(output) {
+		const calls = new Map<string, ShellCall>();
+		const result: Transcript = { finished: false, calls: [], finalMessage: "" };
 		for (const event of events(output)) {
 			const item = object(event.item);
-			if (event.type === "item.completed" && item.type === "command_execution") {
-				result.calls.push({ command: text(item.command), output: text(item.aggregated_output) });
-			}
+			if (item.type === "command_execution") calls.set(text(item.id), { command: text(item.command), output: text(item.aggregated_output) });
 			if (event.type === "item.completed" && item.type === "agent_message") result.finalMessage = text(item.text);
 			if (event.type === "turn.completed") {
 				const usage = object(event.usage);
@@ -220,21 +206,9 @@ const codex: Agent = {
 					output: number(usage.output_tokens),
 				};
 			}
-			if (event.type === "turn.failed" || event.type === "error") result.error = text(object(event.error).message) || text(event.message) || "unknown";
+			if (event.type === "turn.failed") result.error = text(object(event.error).message) || "unknown";
 		}
-		const models = new Set<string>();
-		for (const { type, payload } of events(sessionLog)) {
-			if (type === "turn_context") models.add(text(object(payload).model));
-			const limits = object(object(payload).rate_limits);
-			const read = (["primary", "secondary"] as const).map((key) => object(limits[key])).filter((l) => "used_percent" in l);
-			if (read.length === 0) continue;
-			result.limits = read.map((l) => ({
-				window: number(l.window_minutes) > 300 ? "week" : "5 hours",
-				used: number(l.used_percent) / 100,
-				resetsAt: new Date(number(l.resets_at) * 1000).toISOString(),
-			}));
-		}
-		return { ...result, models: [...models].sort() };
+		return { ...result, calls: [...calls.values()] };
 	},
 };
 
@@ -242,24 +216,21 @@ const codex: Agent = {
 export function reference(solution: string): Agent {
 	return {
 		defaultModel: "none",
-		hosts: [],
 		skillsDir: ".claude/skills",
-		version: async () => "0",
-		async prepare({ home }) {
-			const script = join(home, "solve");
-			await writeFile(script, [
-				"#!/bin/bash",
+		launch: async () => ({
+			mounts: [{ from: solution, to: "/opt/solution" }],
+			env: {},
+			command: ["bash", "-c", [
 				"for file in /opt/solution/*.rsc; do",
-				'  while read -r line; do',
+				"  while read -r line; do",
 				'    if [[ $line == /* ]]; then ssh -n "$(basename "$file" .rsc)" "$line"; fi',
 				'  done < "$file"',
 				"done",
 				"echo finished",
-			].join("\n"));
-			await chmod(script, 0o755);
-			return { mounts: [{ from: solution, to: "/opt/solution" }], env: {}, command: ["/home/user/solve"], secrets: [] };
-		},
-		read: (output) => ({ finished: output.at(-1) === "finished", models: [], calls: [], limits: [], finalMessage: output.join("\n") }),
+			].join("\n")],
+			versionCommand: ["echo", "1.0.0"],
+		}),
+		read: (output) => ({ finished: output.at(-1) === "finished", calls: [], finalMessage: output.join("\n") }),
 	};
 }
 

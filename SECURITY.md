@@ -20,10 +20,10 @@ are synthetic. Vulnerabilities in RouterOS itself go to MikroTik.
 
 `bench run` also gives an AI agent a shell, in a [sandbox](bench/sandbox.ts) that reaches
 those CHRs and the agent's own model, nothing else: no web, no local services, none of
-your files. The CHRs have no way out either. The sandbox holds a copy of your Claude or
-Codex sign-in that expires within days and can't be renewed. The agent could read that
-copy, and it is removed from everything that gets saved. A way out of the sandbox is a
-vulnerability.
+your files. The CHRs have no way out either. Your Claude or Codex sign-in stays outside: a
+[relay](bench/relay.ts) adds it to requests for the model and turns down all others. The
+agent can use up your allowance, but can't read the sign-in. A way out of the sandbox, or
+to the sign-in, is a vulnerability.
 
 ## Code scanning
 

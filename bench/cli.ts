@@ -8,7 +8,7 @@ import { AGENTS } from "./agents.ts";
 import { type CaseReport, checkScenario } from "./check.ts";
 import { report } from "./report.ts";
 import { type Plan, readPlan, readSessions, RESULTS_DIR, save, sessionOrder } from "./results.ts";
-import { agentFor, inputsHash, runPlan } from "./run.ts";
+import { agentFor, agentVersion, inputsHash, runPlan } from "./run.ts";
 import { loadScenario, scenarioNames } from "./scenario.ts";
 import { loadSetup, must, setupNames } from "./setups.ts";
 
@@ -99,16 +99,17 @@ async function goOn(plan: Plan, dir: string, maxUsed: number): Promise<number> {
 	return stopped.reason === "limit" ? 3 : 2;
 }
 
-async function run(scenario: string, options: Omit<Plan, "scenario" | "sessions" | "inputs" | "commit" | "created" | "model"> & { model: string | undefined; setups: string[]; rounds: number; most: number; maxUsed: number }): Promise<number> {
+async function run(scenario: string, options: Omit<Plan, "scenario" | "sessions" | "inputs" | "commit" | "created" | "model" | "agentVersion"> & { model: string | undefined; setups: string[]; rounds: number; most: number; maxUsed: number }): Promise<number> {
 	const { agent, effort, minutes, setups, rounds, most, maxUsed } = options;
 	const sessions = sessionOrder(setups, rounds);
 	if (agent !== "reference" && sessions.length > most) throw new Error(`that is ${sessions.length} sessions; allow them with --sessions ${sessions.length}`);
 	await loadScenario(scenario);
 	await Promise.all(setups.map(loadSetup));
-	const model = options.model ?? agentFor({ agent, scenario }).defaultModel;
+	const takesIt = agentFor({ agent, scenario });
+	const model = options.model ?? takesIt.defaultModel;
 	const created = new Date().toISOString();
 	const plan: Plan = {
-		scenario, routeros: await exactVersion(options.routeros), agent, model, effort, minutes, sessions, inputs: await inputsHash(scenario),
+		scenario, routeros: await exactVersion(options.routeros), agent, agentVersion: await agentVersion(takesIt, agent), model, effort, minutes, sessions, inputs: await inputsHash(scenario),
 		commit: (await must(["git", "describe", "--always", "--dirty", "--abbrev=12"], { cwd: import.meta.dir })).trim(), created,
 	};
 	const name = `${created.slice(0, 16).replace(/[-:]/g, "").replace("T", "-")}-${scenario}-${model === "none" ? agent : model}`;
@@ -124,7 +125,7 @@ async function run(scenario: string, options: Omit<Plan, "scenario" | "sessions"
 async function resume(dir: string, maxUsed: number): Promise<number> {
 	const plan = await readPlan(dir);
 	if ((await inputsHash(plan.scenario)) !== plan.inputs) {
-		throw new Error(`the scenario, the setups or bench itself changed since this run began (commit ${plan.commit}), so its sessions wouldn't be comparable; start a new run`);
+		throw new Error(`the scenario, the setups, bench itself or a package changed since this run began (commit ${plan.commit}), so its sessions wouldn't be comparable; start a new run`);
 	}
 	return goOn(plan, dir, maxUsed);
 }

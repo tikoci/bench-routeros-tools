@@ -12,7 +12,9 @@ import type { Listener } from "./inside.ts";
 
 /** Where the agent's home directory is, inside. */
 export const HOME = "/home/user";
-const PROXY_PORT = 3128;
+/** Where the agent reaches its model, inside. */
+export const API = "http://api";
+const CONNECT_MS = 10_000;
 
 /** Port the agent uses → port on this machine that leads to the same service. */
 export type Services = Readonly<Record<number, number>>;
@@ -25,8 +27,8 @@ export interface Mount {
 export interface SandboxOptions {
 	/** Router name → its services. The agent reaches each by name, on its usual ports. */
 	routers: Readonly<Record<string, Services>>;
-	/** Hosts the agent may reach over HTTPS: its model's API. */
-	allowedHosts: readonly string[];
+	/** Answers the agent's requests to API. Without it, there is no such host. */
+	api?: ((request: Request) => Promise<Response>) | undefined;
 	/** Directory on this machine that becomes the agent's home. The agent can write to it. */
 	home: string;
 	/** Anything else it needs, read-only. */
@@ -44,81 +46,82 @@ export interface SandboxResult {
 	exitCode: number;
 	timedOut: boolean;
 	stderr: string;
-	/** Hosts the agent tried to reach and couldn't. */
-	refusedHosts: string[];
 }
 
-/** The host in an HTTP CONNECT request for port 443, or undefined for any other request. */
-export function connectHost(request: string): string | undefined {
-	return /^CONNECT ([a-z0-9.-]+):443 HTTP\/1\.[01]\r\n/i.exec(request)?.[1]?.toLowerCase();
-}
+/** Hands each connection to a port of this machine. close() also ends the open ones. */
+export class Bridge {
+	readonly #server: Server;
+	readonly #open = new Set<Socket>();
 
-function joinSockets(a: Socket, b: Socket): void {
-	a.pipe(b).pipe(a);
-	a.on("error", () => b.destroy());
-	b.on("error", () => a.destroy());
-}
-
-/** An HTTPS proxy that connects to `allowed` hosts only. */
-export function proxy(allowed: readonly string[], onRefused: (host: string) => void): Server {
-	return createServer((client) => {
-		let request = "";
-		client.on("error", () => client.destroy());
-		const onData = (data: Buffer) => {
-			request += data.toString("latin1");
-			if (!request.includes("\r\n\r\n") && request.length < 16_384) return;
-			client.off("data", onData);
-			client.pause();
-			const host = connectHost(request);
-			if (host === undefined || !allowed.includes(host)) {
-				onRefused(host ?? request.split("\r\n")[0]?.slice(0, 200) ?? "");
-				client.end("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-				return;
+	constructor(port: number) {
+		this.#server = createServer((inner) => {
+			const outer = connect(port, "127.0.0.1");
+			const timer = setTimeout(() => outer.destroy(), CONNECT_MS);
+			outer.once("connect", () => clearTimeout(timer));
+			for (const [socket, other] of [[inner, outer], [outer, inner]] as const) {
+				this.#open.add(socket);
+				socket.on("error", () => socket.destroy());
+				socket.on("close", () => {
+					clearTimeout(timer);
+					this.#open.delete(socket);
+					// After a proper end, pipe() ends the other side once everything is written.
+					if (!socket.readableEnded) other.destroy();
+				});
 			}
-			const server = connect(443, host, () => {
-				client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-				joinSockets(client, server);
-			});
-			server.on("error", () => client.destroy());
-		};
-		client.on("data", onData);
-	});
-}
+			inner.pipe(outer).pipe(inner);
+		});
+	}
 
-const listen = (server: Server, path: string) => new Promise<void>((ready, fail) => {
-	server.once("error", fail);
-	server.listen(path, ready);
-});
+	/** Sockets that are open now, two per connection. */
+	get open(): number {
+		return this.#open.size;
+	}
+
+	listen(path: string): Promise<void> {
+		return new Promise((ready, fail) => {
+			this.#server.once("error", fail);
+			this.#server.listen(path, ready);
+		});
+	}
+
+	close(): void {
+		this.#server.close();
+		for (const socket of this.#open) socket.destroy();
+	}
+}
 
 /** The address of the n-th router inside the sandbox. */
 const address = (index: number) => `127.0.1.${index + 1}`;
+const API_ADDRESS = "127.0.0.2";
 
 export async function runInSandbox(options: SandboxOptions): Promise<SandboxResult> {
 	if (process.platform !== "linux") throw new Error("agents run in a Linux sandbox; this is " + process.platform);
 	const dir = await mkdtemp(join(tmpdir(), "bench-sandbox-"));
-	const servers: Server[] = [];
-	const refused = new Set<string>();
+	const bridges: Bridge[] = [];
+	let api: Bun.Server<undefined> | undefined;
 	try {
 		await chmod(dir, 0o700);
 		await Promise.all([mkdir(join(dir, "net")), mkdir(join(dir, "etc"))]);
 
-		const listeners: Listener[] = [{ host: "127.0.0.1", port: PROXY_PORT, socket: "/run/net/proxy" }];
-		const web = proxy(options.allowedHosts, (host) => refused.add(host));
-		servers.push(web);
-		await listen(web, join(dir, "net", "proxy"));
+		const listeners: Listener[] = [];
+		if (options.api) {
+			// A model may think for minutes before the first byte: no idle timeout.
+			api = Bun.serve({ unix: join(dir, "net", "api"), fetch: options.api, idleTimeout: 0 });
+			listeners.push({ host: API_ADDRESS, port: 80, socket: "/run/net/api" });
+		}
 		const names = Object.keys(options.routers);
 		for (const [i, name] of names.entries()) {
 			for (const [port, outside] of Object.entries(options.routers[name] ?? {})) {
 				const socket = `${name}-${port}`;
-				const server = createServer((inner) => joinSockets(inner, connect(outside, "127.0.0.1")));
-				servers.push(server);
-				await listen(server, join(dir, "net", socket));
+				const bridge = new Bridge(outside);
+				bridges.push(bridge);
+				await bridge.listen(join(dir, "net", socket));
 				listeners.push({ host: address(i), port: Number(port), socket: `/run/net/${socket}` });
 			}
 		}
 
 		const etc = {
-			hosts: ["127.0.0.1 localhost", ...names.map((n, i) => `${address(i)} ${n}`)],
+			hosts: ["127.0.0.1 localhost", ...(options.api ? [`${API_ADDRESS} api`] : []), ...names.map((n, i) => `${address(i)} ${n}`)],
 			"nsswitch.conf": ["passwd: files", "group: files", "hosts: files"],
 			passwd: [`user:x:1000:1000::${HOME}:/bin/bash`],
 			group: ["user:x:1000:"],
@@ -139,8 +142,6 @@ export async function runInSandbox(options: SandboxOptions): Promise<SandboxResu
 			LANG: "C.UTF-8",
 			TERM: "dumb",
 			PATH: "/opt/tools/bin:/usr/bin",
-			HTTPS_PROXY: `http://127.0.0.1:${PROXY_PORT}`,
-			NO_PROXY: ["127.0.0.1", "localhost", ...names].join(","),
 			...options.env,
 		};
 		const bwrap = [
@@ -185,14 +186,15 @@ export async function runInSandbox(options: SandboxOptions): Promise<SandboxResu
 				for (const line of lines) if (line !== "") options.onLine(line);
 			}
 			if (rest !== "") options.onLine(rest);
-			return { exitCode: await child.exited, timedOut, stderr: await stderr, refusedHosts: [...refused].sort() };
+			return { exitCode: await child.exited, timedOut, stderr: await stderr };
 		} finally {
 			clearTimeout(timer);
 			options.signal.removeEventListener("abort", kill);
 			kill();
 		}
 	} finally {
-		for (const server of servers) server.close();
+		for (const bridge of bridges) bridge.close();
+		await api?.stop(true);
 		await rm(dir, { recursive: true, force: true });
 	}
 }

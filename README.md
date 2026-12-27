@@ -86,7 +86,8 @@ first checks that each setup can read every router, so a broken installation isn
 for a failing agent.
 
 The agent works in a sandbox that reaches the routers and its own model, nothing else. It
-has no web access because the solutions in this repo are public.
+has no web access because the solutions in this repo are public. It doesn't hold your
+sign-in either: a relay outside the sandbox adds that to each request to the model.
 
 A run saves its plan and, for each session, the prompt, the transcript, the routers' final
 configuration and the grade:
@@ -94,8 +95,8 @@ configuration and the grade:
 | Outcome | Means |
 | --- | --- |
 | graded | the agent finished, or ran out of time, and the network was judged |
-| ungradable | the network couldn't be read afterwards; the agent may have cut it off, so a person has to look |
-| error | the agent couldn't finish, for example because of a usage limit; the session runs again |
+| unclear | the network couldn't be read afterwards, or the agent ended early while its model worked. It may have caused that, so a person has to look; the report counts these apart |
+| error | the model's API failed, for example at a usage limit; the session runs again |
 
 ## What comes next
 

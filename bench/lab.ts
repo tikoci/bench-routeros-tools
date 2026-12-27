@@ -104,12 +104,28 @@ export class Lab {
 		});
 	}
 
-	/** Throw if a router has a way out through its management port. */
+	/**
+	 * Throw if a router can reach this machine through its management port, which is also its
+	 * only way to the internet. QEMU's own network has this machine at 10.0.2.2.
+	 */
 	async requireIsolated(): Promise<void> {
-		await this.#each(async (router) => {
-			const output = await this.run(router, '/tool/fetch url="https://1.1.1.1/" check-certificate=no output=none');
-			if (!output.includes("failure:")) throw new Error(`${router} can reach the internet: ${output.trim().slice(-200)}`);
-		});
+		let reached = false;
+		const bait = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => {
+			reached = true;
+			return new Response("bait");
+		} });
+		const fetchFrom = (router: string, url: string) => this.run(router, `:put ([/tool/fetch url="${url}" output=user as-value]->"status")`);
+		try {
+			await this.#each(async (router) => {
+				// Its own web server first: a router that can't fetch at all would prove nothing.
+				const own = await fetchFrom(router, "http://127.0.0.1/");
+				if (own.trim() !== "finished") throw new Error(`${router} can't fetch from itself, so its isolation can't be tested: ${own.trim().slice(-200)}`);
+				const outside = await fetchFrom(router, `http://10.0.2.2:${bait.port}/`);
+				if (reached || !outside.includes("failure:")) throw new Error(`${router} can reach this machine: ${outside.trim().slice(-200)}`);
+			});
+		} finally {
+			await bait.stop(true);
+		}
 	}
 
 	async run(router: string, command: string): Promise<string> {

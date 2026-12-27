@@ -32,16 +32,17 @@ export function report(plan: Plan, sessions: readonly { index: number; session: 
 	return [
 		`${plan.scenario} on RouterOS ${plan.routeros}, ${plan.agent} with ${plan.model} (${plan.effort} effort), ${finished.length} of ${plan.sessions.length} sessions${errors > 0 ? `, ${errors} more didn't finish and were left out` : ""}.`,
 		"",
-		"Medians per setup:",
+		"Per setup, with medians of the graded sessions:",
 		"",
-		table(["Setup", "Passed", "Time", "Calls", "Rejected", "Output tokens", "Input tokens"], setups.map((setup) => {
-			const own = finished.map((s) => s.session).filter((s) => s.setup === setup);
-			return [setup, `${own.filter((s) => s.pass).length} of ${own.length}`, typical(own, (s) => s.seconds, time), typical(own, (s) => s.calls, String), typical(own, (s) => s.rejected, String), typical(own, output, thousands), typical(own, input, thousands)];
+		table(["Setup", "Passed", "Unclear", "Time", "Commands", "Rejected", "Output tokens", "Input tokens"], setups.map((setup) => {
+			const all = finished.map((s) => s.session).filter((s) => s.setup === setup);
+			const own = all.filter((s) => s.outcome === "graded");
+			return [setup, `${own.filter((s) => s.pass).length} of ${own.length}`, all.length - own.length, typical(own, (s) => s.seconds, time), typical(own, (s) => s.calls, String), typical(own, (s) => s.rejected, String), typical(own, output, thousands), typical(own, input, thousands)];
 		})),
 		"",
 		"Each session:",
 		"",
-		table(["#", "Setup", "Result", "Time", "Calls", "With its tool", "Rejected", "Output tokens"], finished.map(({ index, session: s }) =>
+		table(["#", "Setup", "Result", "Time", "Commands", "With its tool", "Rejected", "Output tokens"], finished.map(({ index, session: s }) =>
 			[index + 1, s.setup, result(s), time(s.seconds), s.calls, s.toolCalls, s.rejected, s.tokens ? thousands(s.tokens.output) : "-"])),
 	].join("\n");
 }

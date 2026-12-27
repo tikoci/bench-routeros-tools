@@ -1,6 +1,6 @@
 /**
  * Runs inside the sandbox, which has a network of its own with nothing on it. Listens
- * where the agent expects its routers and its proxy, hands each connection to the Unix
+ * where the agent expects its routers and its model, hands each connection to the Unix
  * socket that sandbox.ts serves outside, then runs the agent.
  *
  * Mounted into the sandbox as one file, so it imports nothing from this repo.

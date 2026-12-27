@@ -10,8 +10,8 @@ how to add a scenario.
 ## Layout
 
 - `bench/`: the command-line tool. `lab.ts` runs the routers, `check.ts` proves graders,
-  `run.ts` runs agents, `sandbox.ts` confines them, `agents.ts` starts them and reads
-  their output. `scenario.ts` and `setups.ts` define what those folders hold.
+  `run.ts` runs agents, `sandbox.ts` confines them, `relay.ts` leads to their model,
+  `agents.ts` starts them and reads their output. `scenario.ts` and `setups.ts` define what those folders hold.
 - `suites/scenarios/<name>/`: one folder per scenario.
 - `suites/setups/<name>/`: one folder per tool setup.
 - `results/<run>/`: one folder per run, committed. `.tools/` caches the setups' tools.
