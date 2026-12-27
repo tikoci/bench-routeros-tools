@@ -120,6 +120,7 @@ const claude: Agent = {
 				CLAUDE_CODE_OAUTH_TOKEN: "added-by-the-relay",
 				DISABLE_AUTOUPDATER: "1",
 				CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+				CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", // every session starts without one, so looking for it is wasted
 			},
 			command: [
 				"/opt/agent/claude", "-p", "--model", model, "--effort", effort, "--output-format", "stream-json", "--verbose",
