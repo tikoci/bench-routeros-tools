@@ -6,7 +6,7 @@
   "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   // Skip what git ignores (node_modules, dist, .scratch).
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
-  "files": { "includes": ["**", "!archive"] },
+  "files": { "includes": ["**", "!archive", "!results"] },
   // Lint only, the house default: in an existing repo a formatter's diffs cost
   // review time and bury the change. A new repo may turn it on from the first
   // commit (see tikoci-linting) and record that as a House exception.

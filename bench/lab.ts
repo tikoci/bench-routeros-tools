@@ -1,7 +1,7 @@
 /** A scenario's routers: CHRs under quickchr, joined by socket links, reset by snapshot. */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { type ChrInstance, type LinkState, QuickCHR } from "@tikoci/quickchr";
+import { type ChrInstance, getInstanceCredentials, type LinkState, QuickCHR } from "@tikoci/quickchr";
 import { commands, type ExportChange, exportChange, exportLines, pingReplies, unexportedLines } from "./routeros.ts";
 import type { Scenario } from "./scenario.ts";
 
@@ -42,7 +42,11 @@ export class Lab {
 				version: this.#version,
 				mem: 256,
 				secureLogin: true, // the forwarded ports are reachable from the host's network
+				identity: false, // configure() names the router
 				bootDiskFormat: "qcow2", // snapshots need it
+				// Only the forwarded ports. Otherwise an agent could have a router fetch a page
+				// from the web, or from a server on this machine.
+				qemuArgs: ["-set", "netdev.net0.restrict=on"],
 				networks: ["user", ...cables.map((c) => ({ type: "socket" as const, name: `${this.#prefix}-${c}` }))],
 				onProgress: () => {},
 			});
@@ -52,8 +56,14 @@ export class Lab {
 		});
 	}
 
-	/** Apply lab/ and remember the configuration it gives. */
+	/** Name the routers, apply lab/ and remember the configuration it gives. */
 	async configure(): Promise<void> {
+		await this.#each(async (router) => {
+			await this.run(router, `/system/identity/set name=${router}`);
+			// quickchr gives its account a key, and RouterOS then refuses that account's
+			// password over ssh. Agents and their tools log in with the password.
+			await this.run(router, "/ip/ssh/set password-authentication=yes");
+		});
 		await this.apply("lab");
 		await this.#each(async (router) => {
 			this.#startExports.set(router, await this.export(router));
@@ -94,8 +104,24 @@ export class Lab {
 		});
 	}
 
+	/** Throw if a router has a way out through its management port. */
+	async requireIsolated(): Promise<void> {
+		await this.#each(async (router) => {
+			const output = await this.run(router, '/tool/fetch url="https://1.1.1.1/" check-certificate=no output=none');
+			if (!output.includes("failure:")) throw new Error(`${router} can reach the internet: ${output.trim().slice(-200)}`);
+		});
+	}
+
 	async run(router: string, command: string): Promise<string> {
 		return String((await this.#chr(router).exec(command)).output);
+	}
+
+	/** How to log in to a router, and the ports of this machine that lead to its services. */
+	access(router: string): { login: { user: string; password: string }; services: Record<number, number> } {
+		const { name, ports } = this.#chr(router);
+		const login = getInstanceCredentials(name);
+		if (!login) throw new Error(`quickchr has no login for ${name}`);
+		return { login, services: { 22: ports.ssh, 80: ports.http, 443: ports.https, 8728: ports.api, 8729: ports.apiSsl } };
 	}
 
 	rest(router: string, path: string): Promise<unknown> {

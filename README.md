@@ -7,9 +7,9 @@ An agent gets a task on a small network of real RouterOS routers (CHRs run by
 reads the routing table, pulls cables and compares the configuration. No model judges
 another model's work.
 
-**Status (December 2026):** rebuilt around scenarios. The checker and the first scenario
-work. The part that runs agents isn't written yet, so there are no new results. The
-earlier benchmark and its results are in [archive/2026-06](archive/2026-06/).
+**Status (December 2026):** rebuilt around scenarios. There is one scenario and no new
+results yet. The earlier benchmark and its results are in
+[archive/2026-06](archive/2026-06/).
 
 ## Check the scenarios
 
@@ -57,17 +57,53 @@ unlike the solution, so the grader doesn't reward one style.
 Unrelated changes are looked for in each router's export, plus its users and certificates,
 which an export leaves out. Files and passwords aren't compared, so `task.md` says so.
 
+## Run an agent
+
+Needs Linux with [bubblewrap](https://github.com/containers/bubblewrap), and Claude Code or
+Codex signed in to a subscription.
+
+```sh
+bun run bench run ospf-failover --agent reference    # the solution: free, tries out the rest
+bun run bench run ospf-failover --rounds 2           # Claude, every setup twice
+bun run bench run ospf-failover --agent codex --setups bare,centrs
+bun run bench resume results/<run>                   # go on after a usage limit or an error
+bun run bench report results/<run>
+```
+
+Each session starts from the same snapshot of the network. The setups take turns, so that
+time of day and usage limits affect all of them alike. A run stops before a session once
+80% of the 5-hour or weekly limit is used (`--max-used`), and never runs more than 12
+sessions unless told to.
+
+| Setup | The agent has |
+| --- | --- |
+| [bare](suites/setups/bare/setup.ts) | `ssh` and `curl`, which log in to the routers by themselves |
+| [centrs](suites/setups/centrs/setup.ts) | that, plus [centrs](https://github.com/tikoci/centrs) and [routeros-skills](https://github.com/tikoci/routeros-skills) |
+| [networka](suites/setups/networka/setup.ts) | that, plus [Networka](https://github.com/narrowin/networka) |
+
+To add one, create `suites/setups/<name>/setup.ts`. Pin the tool's version there. Every run
+first checks that each setup can read every router, so a broken installation isn't taken
+for a failing agent.
+
+The agent works in a sandbox that reaches the routers and its own model, nothing else. It
+has no web access because the solutions in this repo are public.
+
+A run saves its plan and, for each session, the prompt, the transcript, the routers' final
+configuration and the grade:
+
+| Outcome | Means |
+| --- | --- |
+| graded | the agent finished, or ran out of time, and the network was judged |
+| ungradable | the network couldn't be read afterwards; the agent may have cut it off, so a person has to look |
+| error | the agent couldn't finish, for example because of a usage limit; the session runs again |
+
 ## What comes next
 
-1. **A runner** for Claude Code and Codex, both on subscriptions. It interleaves the tool
-   setups, records each session as it ends, pauses at a set share of the 5-hour and weekly
-   limits, and resumes later. Agents run in a sandbox that can't read the solutions here.
-2. **Tool setups** to compare: plain SSH and REST, [centrs](https://github.com/tikoci/centrs)
-   with [routeros-skills](https://github.com/tikoci/routeros-skills), and
-   [Networka](https://github.com/narrowin/networka).
-   [rosetta](https://github.com/tikoci/rosetta) joins once it follows the new
+1. **A first comparison:** OSPF with the three setups.
+2. **More scenarios**: policy routing, VLANs, firewall and NAT, WireGuard, repairing a
+   broken network, MLAG.
+3. **[rosetta](https://github.com/tikoci/rosetta)** as a setup, once it follows the new
    manual.mikrotik.com.
-3. **More scenarios**: VLANs, firewall and NAT, WireGuard, repairing a broken network, MLAG.
 
 ## Development
 
@@ -76,7 +112,9 @@ which an export leaves out. Files and passwords aren't compared, so `task.md` sa
 
 | Tool | For | macOS | Debian, Ubuntu | Windows |
 | --- | --- | --- | --- | --- |
-| QEMU | `bench check` | `brew install qemu` | `apt install qemu-system-x86 qemu-utils` | `winget install SoftwareFreedomConservancy.QEMU` |
+| QEMU | `bench check`, `bench run` | `brew install qemu` | `apt install qemu-system-x86 qemu-utils` | `winget install SoftwareFreedomConservancy.QEMU` |
+| bubblewrap | `bench run` | - | `apt install bubblewrap` | - |
+| [uv](https://docs.astral.sh/uv/) | the networka setup | - | from its install page | - |
 | [actionlint](https://github.com/rhysd/actionlint) | workflow lint | `brew install actionlint` | from its releases page | `winget install rhysd.actionlint` |
 | [shellcheck](https://www.shellcheck.net) | shell lint | `brew install shellcheck` | `apt install shellcheck` | `winget install koalaman.shellcheck` |
 

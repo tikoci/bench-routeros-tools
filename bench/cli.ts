@@ -1,21 +1,41 @@
 #!/usr/bin/env bun
 import { existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { CHANNELS, type Channel, QuickCHR, resolveVersion } from "@tikoci/quickchr";
+import { AGENTS } from "./agents.ts";
 import { type CaseReport, checkScenario } from "./check.ts";
+import { report } from "./report.ts";
+import { type Plan, readPlan, readSessions, RESULTS_DIR, save, sessionOrder } from "./results.ts";
+import { agentFor, inputsHash, runPlan } from "./run.ts";
 import { loadScenario, scenarioNames } from "./scenario.ts";
+import { loadSetup, must, setupNames } from "./setups.ts";
 
-const USAGE = `Usage: bun run bench check [scenario…] [options]
+/** More sessions than this need the maintainer's word: they spend a subscription (AGENTS.md). */
+const MAX_SESSIONS = 12;
 
-Prove that each scenario's grader works: the solution and every alternative pass,
-and the untouched lab and every broken variant fail the checks they should. Boots CHRs; calls no model.
+const USAGE = `Usage: bun run bench <command>
 
-  --routeros <v>  channel or version (default: $BENCH_ROUTEROS, else stable)
-  --labs <n>      copies of the lab to run at once (default 2; more is limited by disk speed)
-  --json <file>   also write the full result to a new file
+  check [scenario…]   prove that each scenario's grader works. Boots CHRs; calls no model.
+      --labs <n>        copies of the lab to run at once (default 2; more is limited by disk speed)
+      --json <file>     also write the full result to a new file
+  run <scenario>      give it to an agent, once per setup and round, and grade the network
+      --agent <name>    ${Object.keys(AGENTS).join(", ")}, or reference: the solution, which costs nothing (default claude)
+      --model <name>    default: ${Object.entries(AGENTS).map(([name, a]) => `${a.defaultModel} for ${name}`).join(", ")}
+      --effort <level>  default: high
+      --setups <a,b>    default: ${setupNames().join(",")}
+      --rounds <n>      sessions per setup (default 1)
+      --minutes <n>     time limit of a session (default 30)
+      --sessions <n>    the most sessions to allow (default ${MAX_SESSIONS})
+      --max-used <n>    stop at this percentage of a usage limit (default 80)
+  resume <directory>  go on with a run that stopped (also takes --max-used)
+  report <directory>  print a run's results as Markdown
 
-Exit code: 0 as expected, 1 a grader is wrong, 2 a lab broke or the command is invalid.`;
+  --routeros <v>      check, run: channel or version (default: $BENCH_ROUTEROS, else stable)
+
+Exit code: 0 done or as expected, 1 a grader is wrong, 2 something broke or the command is
+invalid, 3 a run stopped at a usage limit and can be resumed.`;
 
 function printCase(report: CaseReport): void {
 	const mark = { "as expected": "ok   ", wrong: "WRONG", error: "ERROR" }[report.verdict];
@@ -24,30 +44,8 @@ function printCase(report: CaseReport): void {
 	for (const problem of report.problems) console.log(`      ${problem}`);
 }
 
-async function main(): Promise<number> {
-	const { positionals, values } = parseArgs({
-		allowPositionals: true,
-		options: {
-			routeros: { type: "string", default: Bun.env.BENCH_ROUTEROS ?? "stable" },
-			labs: { type: "string", default: "2" },
-			json: { type: "string" },
-			help: { type: "boolean", short: "h", default: false },
-		},
-	});
-	const [command, ...names] = positionals;
-	if (values.help) {
-		console.log(USAGE);
-		return 0;
-	}
-	const labs = Number(values.labs);
-	if (command !== "check" || !Number.isInteger(labs) || labs < 1) {
-		console.error(USAGE);
-		return 2;
-	}
-
-	if (values.json && existsSync(values.json)) throw new Error(`${values.json} exists; results are never overwritten`);
-
-	const prefix = `bench-${crypto.randomUUID().slice(0, 8)}`;
+/** The first signal stops the run and removes its machines; the second quits at once. */
+function stopOnSignal(prefix: string): AbortSignal {
 	const stop = new AbortController();
 	for (const signal of ["SIGINT", "SIGTERM"] as const) {
 		process.on(signal, () => {
@@ -65,20 +63,116 @@ async function main(): Promise<number> {
 			stop.abort(new Error("stopped"));
 		});
 	}
+	return stop.signal;
+}
 
-	const isChannel = (v: string): v is Channel => (CHANNELS as readonly string[]).includes(v);
-	const version = isChannel(values.routeros) ? await resolveVersion(values.routeros) : values.routeros;
+const isChannel = (v: string): v is Channel => (CHANNELS as readonly string[]).includes(v);
+const exactVersion = async (v: string) => (isChannel(v) ? await resolveVersion(v) : v);
+const newPrefix = () => `bench-${crypto.randomUUID().slice(0, 8)}`;
+
+async function check(names: readonly string[], options: { routeros: string; labs: number; json: string | undefined }): Promise<number> {
+	if (options.json && existsSync(options.json)) throw new Error(`${options.json} exists; results are never overwritten`);
+	const prefix = newPrefix();
+	const signal = stopOnSignal(prefix);
+	const version = await exactVersion(options.routeros);
 	const reports = [];
 	for (const name of names.length > 0 ? names : scenarioNames()) {
 		const { dir, scenario } = await loadScenario(name);
 		console.log(`${name} on RouterOS ${version}`);
-		reports.push(await checkScenario({ name, dir, scenario, version, prefix, labs, signal: stop.signal, onCase: printCase, onProgress: (m) => console.log(m) }));
+		reports.push(await checkScenario({ name, dir, scenario, version, prefix, labs: options.labs, signal, onCase: printCase, onProgress: (m) => console.log(m) }));
 	}
-	if (values.json) await writeFile(values.json, `${JSON.stringify(reports, null, "\t")}\n`, { flag: "wx" });
+	if (options.json) await save(options.json, reports);
 
 	const verdicts = reports.flatMap((r) => r.cases.map((c) => c.verdict));
 	if (verdicts.includes("error")) return 2;
 	return verdicts.includes("wrong") ? 1 : 0;
+}
+
+async function goOn(plan: Plan, dir: string, maxUsed: number): Promise<number> {
+	const prefix = newPrefix();
+	const stopped = await runPlan({ plan, dir, prefix, maxUsed, signal: stopOnSignal(prefix), onProgress: (m) => console.log(m) });
+	console.log(`\n${report(plan, await readSessions(dir))}\n`);
+	if (!stopped) return 0;
+	console.error(stopped.reason === "limit"
+		? `bench: stopped: ${stopped.detail}. After ${stopped.until}: bun run bench resume ${dir}`
+		: `bench: stopped: ${stopped.detail}. To go on: bun run bench resume ${dir}`);
+	return stopped.reason === "limit" ? 3 : 2;
+}
+
+async function run(scenario: string, options: Omit<Plan, "scenario" | "sessions" | "inputs" | "commit" | "created" | "model"> & { model: string | undefined; setups: string[]; rounds: number; most: number; maxUsed: number }): Promise<number> {
+	const { agent, effort, minutes, setups, rounds, most, maxUsed } = options;
+	const sessions = sessionOrder(setups, rounds);
+	if (agent !== "reference" && sessions.length > most) throw new Error(`that is ${sessions.length} sessions; allow them with --sessions ${sessions.length}`);
+	await loadScenario(scenario);
+	await Promise.all(setups.map(loadSetup));
+	const model = options.model ?? agentFor({ agent, scenario }).defaultModel;
+	const created = new Date().toISOString();
+	const plan: Plan = {
+		scenario, routeros: await exactVersion(options.routeros), agent, model, effort, minutes, sessions, inputs: await inputsHash(scenario),
+		commit: (await must(["git", "describe", "--always", "--dirty", "--abbrev=12"], { cwd: import.meta.dir })).trim(), created,
+	};
+	const name = `${created.slice(0, 16).replace(/[-:]/g, "").replace("T", "-")}-${scenario}-${model === "none" ? agent : model}`;
+	// The reference solution's runs are trials, not results.
+	const dir = agent === "reference" ? join(import.meta.dir, "..", ".scratch", "results", name) : join(RESULTS_DIR, name);
+	await mkdir(dirname(dir), { recursive: true });
+	await mkdir(dir);
+	await save(join(dir, "plan.json"), plan);
+	console.log(`${sessions.length} session(s): ${sessions.join(", ")}\n${dir}`);
+	return goOn(plan, dir, maxUsed);
+}
+
+async function resume(dir: string, maxUsed: number): Promise<number> {
+	const plan = await readPlan(dir);
+	if ((await inputsHash(plan.scenario)) !== plan.inputs) {
+		throw new Error(`the scenario, the setups or bench itself changed since this run began (commit ${plan.commit}), so its sessions wouldn't be comparable; start a new run`);
+	}
+	return goOn(plan, dir, maxUsed);
+}
+
+async function main(): Promise<number> {
+	const { positionals, values } = parseArgs({
+		allowPositionals: true,
+		options: {
+			routeros: { type: "string", default: Bun.env.BENCH_ROUTEROS ?? "stable" },
+			labs: { type: "string", default: "2" },
+			json: { type: "string" },
+			agent: { type: "string", default: "claude" },
+			model: { type: "string" },
+			effort: { type: "string", default: "high" },
+			setups: { type: "string", default: setupNames().join(",") },
+			rounds: { type: "string", default: "1" },
+			minutes: { type: "string", default: "30" },
+			sessions: { type: "string", default: String(MAX_SESSIONS) },
+			"max-used": { type: "string", default: "80" },
+			help: { type: "boolean", short: "h", default: false },
+		},
+	});
+	const [command, ...rest] = positionals;
+	if (values.help) {
+		console.log(USAGE);
+		return 0;
+	}
+	const count = (name: "labs" | "rounds" | "minutes" | "sessions" | "max-used"): number => {
+		const n = Number(values[name]);
+		if (!Number.isInteger(n) || n < 1) throw new Error(`--${name} takes a whole number from 1`);
+		return n;
+	};
+	const [target] = rest;
+	const maxUsed = count("max-used") / 100;
+	if (command === "check") return check(rest, { routeros: values.routeros, labs: count("labs"), json: values.json });
+	if (command === "run" && target !== undefined && rest.length === 1) {
+		return run(target, {
+			routeros: values.routeros, agent: values.agent, model: values.model, effort: values.effort, minutes: count("minutes"),
+			setups: values.setups.split(","), rounds: count("rounds"), most: count("sessions"), maxUsed,
+		});
+	}
+	if (command === "resume" && target !== undefined && rest.length === 1) return resume(resolve(target), maxUsed);
+	if (command === "report" && target !== undefined && rest.length === 1) {
+		console.log(report(await readPlan(target), await readSessions(target)));
+		return 0;
+	}
+	console.error(USAGE);
+	return 2;
 }
 
 try {

@@ -5,7 +5,7 @@
   "useGitignore": true,
   "minWordLength": 3,
   "files": ["**/*.md", "{bench,scripts,suites,test}/**/*.ts"],
-  "ignorePaths": ["node_modules", "archive", "bun.lock"],
+  "ignorePaths": ["node_modules", "archive", "bun.lock", "results"],
   "flagWords": ["hte", "teh"],
   "ignoreWords": [],
   "dictionaryDefinitions": [
