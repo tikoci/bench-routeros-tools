@@ -1,0 +1,153 @@
+# From tikoci-ci's ci.example.yml. Each job runs a package script, so a red job
+# reproduces with one local command. The scenario check on CHRs isn't here yet
+# (AGENTS.md, House exceptions).
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    # Weekly, for the full dependency audit: advisories arrive without a commit.
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      bun-version:
+        description: "Bun to run: empty for the packageManager pin, `latest`, or an exact version"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Empty means the pin: setup-bun reads bun-version first, then bun-version-file.
+  BUN_VERSION: ${{ inputs.bun-version }}
+
+jobs:
+  check:
+    name: Lint and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          bun-version-file: package.json
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      # shellcheck ships on the Ubuntu image; actionlint does not.
+      - name: Install actionlint
+        env:
+          VERSION: "1.7.12"
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          file="actionlint_${VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$file" "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/$file"
+          echo "$SHA256  $RUNNER_TEMP/$file" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" actionlint
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Check
+        run: bun run check
+
+  # Audits only when dependencies changed, and weekly (tikoci-ci, "Dependency
+  # audit"). bun audit reads bun.lock, so there is no install step.
+  audit:
+    name: Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # a PR's merge commit and its base
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          bun-version-file: package.json
+      - name: Audit dependencies
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A PR is judged against its base, a push on its whole range. A new
+          # branch or a base that cannot be found audits in full.
+          case "$EVENT" in
+            pull_request) base=HEAD^1 ;;
+            push) base=$BEFORE ;;
+            *) base="" ;;
+          esac
+          case "$base" in 0000000000000000000000000000000000000000) base="" ;; esac
+          if [ -n "$base" ] && [ "$EVENT" = push ]; then
+            git fetch --quiet --no-tags --depth=1 origin "$base" || base=""
+          fi
+          if [ -n "$base" ] && git rev-parse --verify --quiet "$base^{commit}" > /dev/null &&
+            git diff --quiet "$base" HEAD -- bun.lock ':(glob)**/package.json'; then
+            echo "No change to bun.lock or any package.json: not audited here; the weekly run audits everything."
+            exit 0
+          fi
+          bun run audit
+
+  # The one check that branch protection requires. Add each new job to `needs`.
+  gate:
+    name: CI gate
+    if: ${{ always() }}
+    needs: [check, audit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check needed jobs
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          if [ "$FAILED" = "true" ]; then
+            echo "::error::A needed job failed or was cancelled."
+            printf '%s\n' "$RESULTS"
+            exit 1
+          fi
+
+  # GitHub mails a scheduled failure only to whoever last edited the cron line,
+  # so the weekly run keeps one open issue; a person closes it.
+  report:
+    name: Report the scheduled run
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    needs: [gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write # open or comment on the issue
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.gate.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: Weekly CI is red
+        run: |
+          number=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+            --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [ "$RESULT" = "success" ]; then
+            if [ -n "$number" ]; then gh issue comment "$number" --body "Green again: $RUN_URL"; fi
+          elif [ -n "$number" ]; then
+            gh issue comment "$number" --body "Still red: $RUN_URL"
+          else
+            gh issue create --title "$TITLE" --body "The weekly CI run failed: $RUN_URL. A red Audit job is an advisory when its log shows the report, and a registry problem when it says the audit did not complete."
+          fi

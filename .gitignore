@@ -1,12 +1,20 @@
+node_modules/
+.scratch/
+.env
+*.log
+
+# Can hold credentials or private traffic, and secret scanning doesn't see them.
+*.backup
+*.cdb
+*.pcap
+*.pcapng
+
+chr-*.img
+chr-*.qcow2
+
+# The archived Python harness
 .venv/
 __pycache__/
 *.pyc
-.mypy_cache/
-.pytest_cache/
-.ruff_cache/
 *.egg-info/
-results/
-*.log
-chr-*.img
-chr-*.qcow2
-data/live_cache/
+archive/2026-06/data/live_cache/
