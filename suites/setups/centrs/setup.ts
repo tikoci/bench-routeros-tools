@@ -1,7 +1,7 @@
 import { copyFile, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import manifest from "./package.json" with { type: "json" };
-import { installed, must, type Setup, script } from "../../../bench/setups.ts";
+import { command, installed, must, type Setup } from "../../../bench/setups.ts";
 
 /** The release that the skills are written for. */
 const CENTRS = manifest.dependencies["@tikoci/centrs"];
@@ -10,9 +10,9 @@ const SKILLS = "2edf0cc087a04a84d33aac6667ecb974ed55f4a8";
 
 /** centrs, with the RouterOS skills that tikoci publishes next to it. */
 const setup: Setup = {
-	prompt: "`centrs` is installed too, with these routers in its address book, and so are skills about RouterOS and centrs. Prefer centrs to ssh and curl.",
+	tool: "centrs",
+	prompt: "`centrs` is installed, with these routers in its address book, and so are skills about RouterOS and centrs.",
 	smoke: "for r in $ROUTERS; do centrs execute $r ':put [/system/identity/get name]'; done",
-	uses: /\bcentrs\b/,
 
 	async prepare({ home, bin, skillsDir, logins }) {
 		// package.json and bun.lock next to this file pin centrs and what it depends on.
@@ -25,7 +25,7 @@ const setup: Setup = {
 			await must(["git", "clone", "--quiet", "https://github.com/tikoci/routeros-skills", dir]);
 			await must(["git", "checkout", "--quiet", SKILLS], { cwd: dir });
 		});
-		await script(join(bin, "centrs"), ['exec /opt/bench/bun /opt/centrs/node_modules/@tikoci/centrs/src/cli.ts "$@"']);
+		await command(bin, "centrs", 'exec /opt/bench/bun /opt/centrs/node_modules/@tikoci/centrs/src/cli.ts "$@"');
 
 		const book = join(home, ".config", "tikoci", "winbox.cdb");
 		await mkdir(join(home, ".config", "tikoci"), { recursive: true });

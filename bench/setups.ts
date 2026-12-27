@@ -1,6 +1,6 @@
 /** What a tool setup under suites/setups/ has to provide, and what all of them share. */
 import { existsSync, readdirSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Mount } from "./sandbox.ts";
 
@@ -21,12 +21,12 @@ export interface SetupContext {
 }
 
 export interface Setup {
-	/** What the agent is told about its tools, besides ssh and REST. */
+	/** The command that this setup adds to ssh and curl, if any. */
+	tool?: string;
+	/** What the agent is told about that tool. */
 	prompt: string;
 	/** A shell command that reads every router with the tool. It must print each router's name. */
 	smoke: string;
-	/** Matches a command that uses the tool. */
-	uses: RegExp;
 	/** Install and configure the tool. Returns what to mount and the versions to record. */
 	prepare(context: SetupContext): Promise<{ mounts: Mount[]; env: Record<string, string>; versions: Record<string, string> }>;
 }
@@ -38,9 +38,16 @@ export function setupNames(): string[] {
 	return readdirSync(SETUPS_DIR, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
 }
 
+/** Ends the name of a setup's strict version, in which the agent has the tool but not ssh and curl. */
+const ONLY = "-only";
+export const isStrict = (name: string): boolean => name.endsWith(ONLY);
+
 export async function loadSetup(name: string): Promise<Setup> {
-	if (!setupNames().includes(name)) throw new Error(`no setup "${name}"; there is: ${setupNames().join(", ")}`);
-	return ((await import(join(SETUPS_DIR, name, "setup.ts"))) as { default: Setup }).default;
+	const folder = isStrict(name) ? name.slice(0, -ONLY.length) : name;
+	if (!setupNames().includes(folder)) throw new Error(`no setup "${name}"; there is: ${setupNames().join(", ")}`);
+	const setup = ((await import(join(SETUPS_DIR, folder, "setup.ts"))) as { default: Setup }).default;
+	if (isStrict(name) && !setup.tool) throw new Error(`there is no "${name}": the ${folder} setup adds no tool`);
+	return setup;
 }
 
 /** A directory of .tools/ that `build` fills once. `name` has to include the version. */
@@ -74,6 +81,51 @@ export async function script(path: string, lines: readonly string[]): Promise<vo
 	await chmod(path, 0o755);
 }
 
+/** Where the commands below note their uses, inside the sandbox. */
+export const USES = "/run/uses";
+/** Set for whatever a counted command starts, such as the ssh that Networka runs. */
+const INSIDE = "INSIDE_A_TOOL";
+
+/**
+ * Lines for the start of a command's script: they note its name in USES, unless another
+ * counted command started it or it was only asked for help.
+ */
+const counted = (name: string): string[] => [
+	`case " $* " in *" --help "*|*" -h "*) ;; *) [ -n "$${INSIDE}" ] || echo ${name} >> ${USES} ;; esac`,
+	`export ${INSIDE}=1`,
+];
+
+/** Add a tool's command, counted. `line` runs it. */
+export async function command(bin: string, name: string, line: string): Promise<void> {
+	await script(join(bin, name), [...counted(name), line]);
+}
+
+/**
+ * Put a counted script in place of each of the system's own ways to reach a router. If
+ * `strict`, only a tool can still run them.
+ */
+export async function countBase(dir: string, strict: boolean): Promise<Mount[]> {
+	const mounts: Mount[] = [];
+	for (const name of ["ssh", "curl", "wget"]) {
+		const path = `/usr/bin/${name}`;
+		if (!existsSync(path)) continue;
+		await script(join(dir, name), [
+			...(strict ? [`[ -n "$${INSIDE}" ] || { echo "${name}: command not found" >&2; exit 127; }`] : counted(name)),
+			`exec /opt/system/${name} "$@"`,
+		]);
+		// The real one first: the second mount hides it at its own path.
+		mounts.push({ from: await realpath(path), to: `/opt/system/${name}` }, { from: join(dir, name), to: path });
+	}
+	return mounts;
+}
+
+/** How often each command was used, from what USES holds afterwards. */
+export function readUses(text: string): Record<string, number> {
+	const uses: Record<string, number> = {};
+	for (const name of text.split("\n")) if (name !== "") uses[name] = (uses[name] ?? 0) + 1;
+	return uses;
+}
+
 /**
  * What every setup has: ssh and curl that log in by themselves. A tool is added to
  * these, as it would be on a real workstation.
@@ -90,7 +142,7 @@ export async function prepareBase(home: string, logins: SetupContext["logins"], 
 }
 
 /** Everything the agent is told. */
-export function prompt(task: string, routers: readonly string[], setup: Setup, minutes: number): string {
+export function prompt(task: string, routers: readonly string[], setup: Setup, options: { minutes: number; strict: boolean }): string {
 	const first = routers[0] ?? "r1";
 	return [
 		task.trim(),
@@ -98,10 +150,10 @@ export function prompt(task: string, routers: readonly string[], setup: Setup, m
 		"---",
 		"",
 		`You are on a Linux workstation without web access. It reaches ${routers.join(", ")} by name, on their management ports.`,
-		`\`ssh ${first} '<RouterOS command>'\` and \`curl -n http://${first}/rest/...\` log in by themselves.`,
-		...(setup.prompt === "" ? [] : [setup.prompt]),
+		...(options.strict ? [] : [`\`ssh ${first} '<RouterOS command>'\` and \`curl -n http://${first}/rest/...\` log in by themselves.`]),
+		...(setup.tool ? [`${setup.prompt} ${options.strict ? "ssh and curl aren't installed." : `Prefer ${setup.tool} to ssh and curl.`}`] : []),
 		"",
-		`Nobody can answer questions. You have ${minutes} minutes. The routers are checked as soon as you finish.`,
+		`Nobody can answer questions. You have ${options.minutes} minutes. The routers are checked as soon as you finish.`,
 		"",
 	].join("\n");
 }
