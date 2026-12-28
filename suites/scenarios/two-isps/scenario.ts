@@ -137,9 +137,16 @@ async function internetAccess(lab: Lab, goal: Paths): Promise<{ good: boolean; s
 	return { good: same(now, goal) && web.length === 0, shown: [show(now), ...web].join(", ") };
 }
 
-/** Stop each ISP in turn. Its port goes down at its own end, so edge's link stays up. */
-async function outages(lab: Lab, problem: string | undefined): Promise<{ switched: CheckResult; local: string[] }> {
-	const check = "failover";
+/** What each kind of outage turns off at the ISP. Edge's link stays up in both. */
+const OUTAGES = {
+	/** Its port to edge: nothing answers any more. */
+	failover: "ether2",
+	/** What stands for the internet. The ISP's own router still answers at its end of the cable. */
+	"remote-failover": "internet",
+} as const;
+
+/** Stop each ISP in turn, in one way. */
+async function outages(lab: Lab, check: keyof typeof OUTAGES, problem: string | undefined): Promise<{ switched: CheckResult; local: string[] }> {
 	if (problem) return { switched: { check, pass: false, detail: `not tried: before it, ${problem}` }, local: [] };
 	const log: string[] = [];
 	const local: string[] = [];
@@ -147,7 +154,7 @@ async function outages(lab: Lab, problem: string | undefined): Promise<{ switche
 	for (const [isp, other] of [["isp2", "ISP 1"], ["isp1", "ISP 2"]] as const) {
 		for (const [state, goal] of [["disable", { staff: other, guest: other }], ["enable", OWN]] as const) {
 			const start = performance.now();
-			await lab.run(isp, `/interface/${state} ether2`);
+			await lab.run(isp, `/interface/${state} ${OUTAGES[check]}`);
 			const { value, seconds } = await settle(SWITCH_MS, () => internetAccess(lab, goal), (r) => r.good, start);
 			log.push(`${isp} ${state === "disable" ? "stopped" : "back"} ${seconds}s: ${value.shown}`);
 			if (!value.good) pass = false;
@@ -165,15 +172,16 @@ async function outages(lab: Lab, problem: string | undefined): Promise<{ switche
  */
 const scenario: Scenario = {
 	routers: { edge: ["edge-isp1", "edge-isp2", "edge-staff", "edge-guest"], isp1: ["edge-isp1"], isp2: ["edge-isp2"], staff: ["edge-staff"], guest: ["edge-guest"] },
-	checks: ["own-isp", "web-through-own-isp", "local-access", "answers-on-both-isps", "firewall", "unrelated-config", "failover"],
-	untouched: ["own-isp", "web-through-own-isp", "answers-on-both-isps", "failover"],
+	checks: ["own-isp", "web-through-own-isp", "local-access", "answers-on-both-isps", "firewall", "unrelated-config", "failover", "remote-failover"],
+	untouched: ["own-isp", "web-through-own-isp", "answers-on-both-isps", "failover", "remote-failover"],
 	broken: {
 		"local-traffic-to-isp": ["local-access"],
-		"only-pings-to-isp2": ["web-through-own-isp", "failover"],
-		"no-nat-on-isp2": ["own-isp", "web-through-own-isp", "failover"],
-		"no-gateway-check": ["failover"],
-		"only-pings-to-other-isp": ["failover"],
-		"guests-only-isp2": ["failover"],
+		"only-pings-to-isp2": ["web-through-own-isp", "failover", "remote-failover"],
+		"no-nat-on-isp2": ["own-isp", "web-through-own-isp", "failover", "remote-failover"],
+		"no-gateway-check": ["failover", "remote-failover"],
+		"only-gateway-checked": ["remote-failover"],
+		"only-pings-to-other-isp": ["failover", "remote-failover"],
+		"guests-only-isp2": ["failover", "remote-failover"],
 		"replies-by-default-route": ["answers-on-both-isps"],
 		"firewall-opened": ["firewall"],
 		"only-pings-blocked": ["firewall"],
@@ -192,8 +200,9 @@ const scenario: Scenario = {
 		const local = await localProblems(lab);
 		const answers = await pingsAnswered(lab);
 		const blocked = await firewall(lab);
-		const { switched, local: localInOutage } = await outages(lab, same(steady, OWN) ? web[0] : show(steady));
-		const problems = [...local, ...localInOutage];
+		const near = await outages(lab, "failover", same(steady, OWN) ? web[0] : show(steady));
+		const far = await outages(lab, "remote-failover", near.switched.pass ? undefined : "failover failed");
+		const problems = [...new Set([...local, ...near.local, ...far.local])];
 		return [
 			{ check: "own-isp", pass: same(steady, OWN), detail: `after ${seconds}s ${show(steady)}` },
 			{ check: "web-through-own-isp", pass: web.length === 0, detail: web.join("; ") || "both networks load the page through their ISP" },
@@ -201,7 +210,8 @@ const scenario: Scenario = {
 			answers,
 			blocked,
 			{ check: "unrelated-config", pass: Object.keys(changes).length === 0, detail: `other changes: ${JSON.stringify(changes)}` },
-			switched,
+			near.switched,
+			far.switched,
 		];
 	},
 };

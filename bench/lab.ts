@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { type ChrInstance, getInstanceCredentials, type LinkState, QuickCHR } from "@tikoci/quickchr";
 import { commands, type ExportChange, exportChange, exportLines, pingReplies, unexportedLines } from "./routeros.ts";
 import type { Scenario } from "./scenario.ts";
+import type { Login } from "./setups.ts";
 
 const SNAPSHOT = "start";
 
@@ -60,9 +61,6 @@ export class Lab {
 	async configure(): Promise<void> {
 		await this.#each(async (router) => {
 			await this.run(router, `/system/identity/set name=${router}`);
-			// quickchr gives its account a key, and RouterOS then refuses that account's
-			// password over ssh. Agents and their tools log in with the password.
-			await this.run(router, "/ip/ssh/set password-authentication=yes");
 		});
 		await this.apply("lab");
 		await this.#each(async (router) => {
@@ -132,12 +130,24 @@ export class Lab {
 		return String((await this.#chr(router).exec(command)).output);
 	}
 
-	/** How to log in to a router, and the ports of this machine that lead to its services. */
-	access(router: string): { login: { user: string; password: string }; services: Record<number, number> } {
-		const { name, ports } = this.#chr(router);
-		const login = getInstanceCredentials(name);
-		if (!login) throw new Error(`quickchr has no login for ${name}`);
-		return { login, services: { 22: ports.ssh, 80: ports.http, 443: ports.https, 8728: ports.api, 8729: ports.apiSsl } };
+	/** The ports of this machine that lead to a router's services, by the router's own ports. */
+	services(router: string): Record<number, number> {
+		const { ports } = this.#chr(router);
+		return { 22: ports.ssh, 80: ports.http, 443: ports.https, 8728: ports.api, 8729: ports.apiSsl };
+	}
+
+	/**
+	 * How to log in to a router. Over ssh that's with quickchr's own key for the machine:
+	 * RouterOS refuses the password of an account that has a key, unless /ip/ssh has
+	 * password-authentication=yes. Don't set that. With it, 7.25.3 refuses every ssh login
+	 * for a while after about 10 in quick succession, even with the key.
+	 */
+	async login(router: string): Promise<Login> {
+		const chr = this.#chr(router);
+		const login = getInstanceCredentials(chr.name);
+		const { ssh } = (await chr.descriptor()).services;
+		if (!login || !ssh.available || !ssh.auth.privateKeyPath) throw new Error(`quickchr has no login with a key for ${chr.name}`);
+		return { user: login.user, password: login.password, key: await Bun.file(ssh.auth.privateKeyPath).text() };
 	}
 
 	rest(router: string, path: string): Promise<unknown> {
