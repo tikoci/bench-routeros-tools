@@ -71,8 +71,10 @@ test("a transcript loses the lines on the subscription's use, but not a mention 
 	expect(withoutUsage([kept[0]!, '{"type":"rate_limit_event","rate_limit_info":{}}', kept[1]!])).toEqual(kept);
 });
 
-test("Git ignores the file with the limits", () => {
-	expect(Bun.spawnSync(["git", "check-ignore", "-q", "results/some-run/limits.json"], { cwd: join(import.meta.dir, "../..") }).exitCode).toBe(0);
+test("Git ignores the file with the limits, also half-written", () => {
+	for (const name of ["limits.json", "limits.json.part"]) {
+		expect(Bun.spawnSync(["git", "check-ignore", "-q", `results/some-run/${name}`], { cwd: join(import.meta.dir, "../..") }).exitCode).toBe(0);
+	}
 });
 
 test("one process at a time works on a run, and a dead one doesn't block it", async () => {

@@ -23,4 +23,4 @@ archive/2026-06/data/live_cache/
 .tools/
 
 # How much of the maintainer's subscription a run had used
-results/*/limits.json
+results/*/limits.json*
