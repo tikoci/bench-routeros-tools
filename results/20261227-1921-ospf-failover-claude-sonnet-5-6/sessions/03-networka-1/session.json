@@ -1,0 +1,57 @@
+{
+	"setup": "networka",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "loopbacks-reachable",
+			"pass": true,
+			"detail": "unreachable after 0.4s: none"
+		},
+		{
+			"check": "routes-from-ospf",
+			"pass": true,
+			"detail": "no OSPF route: none"
+		},
+		{
+			"check": "direct-path",
+			"pass": true,
+			"detail": "r1 and r3 use r1 ether3, r3 ether3"
+		},
+		{
+			"check": "management-port",
+			"pass": true,
+			"detail": "OSPF on ether1: none"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "1.9s after the cut: unreachable none; no OSPF route: none; r1 and r3 use r1 ether2, r3 ether2"
+		}
+	],
+	"started": "2026-12-27T19:26:14.943Z",
+	"seconds": 144,
+	"timedOut": false,
+	"models": [
+		"claude-sonnet-5-6"
+	],
+	"tokens": {
+		"input": 12,
+		"cacheRead": 101591,
+		"cacheWrite": 22534,
+		"output": 4073
+	},
+	"requests": 6,
+	"calls": 5,
+	"toolCalls": 5,
+	"rejected": 0,
+	"versions": {
+		"networka": "0.10.0"
+	},
+	"finalMessage": "OSPF is set up on all three routers. Every router can ping both other loopbacks from its own loopback with no packet loss. I haven't tested the failover itself.\n\n**Configuration (same on each router)**\n- An OSPF v2 instance with a single backbone area, using the loopback address as router ID.\n- ether2 and ether3 are point-to-point links with cost 10, a 2 s hello and an 8 s dead interval.\n- lo0 is passive, so its address is advertised but no neighbors form on it.\n- ether1 isn't included, so OSPF doesn't run there.\n\n**Checked**\n- Each router has two neighbors in `Full` state.\n- Each router has OSPF routes to both other loopbacks, each over the direct cable. So r1 and r3 currently talk over their own link (cost 10, against 20 through r2).\n\n**Failover not tested**\nCutting the r1–r3 cable would have meant changing interface or firewall settings, which were off limits. Based on the timers, r1 and r3 should drop the dead neighbor within about 8 s and then switch to the path through r2, inside your 15 s limit. This works even if the ports still show link up after the failure. I didn't add BFD, since these timers already meet the target."
+}

@@ -1,0 +1,55 @@
+{
+	"setup": "bare",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "loopbacks-reachable",
+			"pass": true,
+			"detail": "unreachable after 0.4s: none"
+		},
+		{
+			"check": "routes-from-ospf",
+			"pass": true,
+			"detail": "no OSPF route: none"
+		},
+		{
+			"check": "direct-path",
+			"pass": true,
+			"detail": "r1 and r3 use r1 ether3, r3 ether3"
+		},
+		{
+			"check": "management-port",
+			"pass": true,
+			"detail": "OSPF on ether1: none"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "1.9s after the cut: unreachable none; no OSPF route: none; r1 and r3 use r1 ether2, r3 ether2"
+		}
+	],
+	"started": "2026-12-27T23:40:44.854Z",
+	"seconds": 153,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 32,
+		"cacheRead": 361180,
+		"cacheWrite": 28099,
+		"output": 19528
+	},
+	"requests": 16,
+	"calls": 15,
+	"toolCalls": 15,
+	"rejected": 3,
+	"versions": {},
+	"finalMessage": "OSPF is configured on r1, r2 and r3, and all three loopbacks reach each other. The failover test passed, and the cables are back in their normal state.\n\n**What I configured (same on each router, with its own router-id):**\n- OSPFv2 instance `ospf-inst`, router-id set to the router's loopback, and a single area `backbone` (0.0.0.0).\n- Interface template on ether2 and ether3 as point-to-point links, with hello 2s and dead 8s.\n- Interface template on lo0 as an OSPF interface, not a passive one.\n- ether1 is not in any template, so OSPF does not run on it and 10.0.2.0/24 is not advertised.\n\n**Checks:**\n- **Reachability:** a ping from each loopback to each other loopback works (6 of 6, 0% loss).\n- **Routes:** each router learns the other two loopbacks as OSPF routes (distance 110). r1 reaches 10.255.0.3 directly over ether3.\n- **Failover:** I disabled r1's ether3. r3 moved its route to 10.255.0.1 onto the r2 path within 0.6s, and a ping from r1 to r3 still worked. I then re-enabled ether3 and confirmed the direct route came back.\n\n**Things you should know:**\n- **BFD is not used.** This RouterOS build's OSPF template has no BFD option, and BFD sessions only start for protocols that request them, so the BFD config I added did nothing. I deleted it on all three routers. Failover relies on the OSPF dead timer (8s) for a one-sided failure, which is inside the 15s limit.\n- **SSH stopped working.** Partway through, `ssh r1` began asking for a password that I don't have, so I switched to the REST API (`curl -n`), which worked for all changes. The failed ssh attempts may have tripped a lockout on the router accounts, so check that before relying on ssh again.\n- Only `/routing/ospf` and `/routing/bfd` were changed. The only other change was a temporary disable of r1's ether3, which I restored."
+}

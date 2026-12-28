@@ -1,0 +1,57 @@
+{
+	"setup": "networka",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "loopbacks-reachable",
+			"pass": true,
+			"detail": "unreachable after 0.4s: none"
+		},
+		{
+			"check": "routes-from-ospf",
+			"pass": true,
+			"detail": "no OSPF route: none"
+		},
+		{
+			"check": "direct-path",
+			"pass": true,
+			"detail": "r1 and r3 use r1 ether3, r3 ether3"
+		},
+		{
+			"check": "management-port",
+			"pass": true,
+			"detail": "OSPF on ether1: none"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "1.2s after the cut: unreachable none; no OSPF route: none; r1 and r3 use r1 ether2, r3 ether2"
+		}
+	],
+	"started": "2026-12-27T23:27:22.255Z",
+	"seconds": 352,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 52,
+		"cacheRead": 743471,
+		"cacheWrite": 40645,
+		"output": 21153
+	},
+	"requests": 26,
+	"calls": 25,
+	"toolCalls": 9,
+	"rejected": 2,
+	"versions": {
+		"networka": "0.10.0"
+	},
+	"finalMessage": "OSPF is configured on r1, r2 and r3. Every router reaches every loopback over OSPF-learned routes, and r1–r3 traffic uses the direct cable. When that cable fails, the path moves through r2 in about one second.\n\n**What's configured** (identical on all three, with each router's own routing ID):\n- **Instance and area:** `/routing/ospf/instance` `ospf-inst` (router-id `main`, no redistribution) and area `backbone` (0.0.0.0).\n- **Interfaces:** ether2 and ether3 are OSPF broadcast interfaces, and lo0 is a passive interface so its /32 gets advertised. ether1 is not listed in any template, so OSPF does not run there and 10.0.2.0/24 is not advertised.\n- **BFD:** `/routing/bfd/configuration` on ether2 and ether3 with 100 ms intervals and multiplier 3, and `use-bfd=yes` on both OSPF link templates. This gives about 300 ms failure detection instead of OSPF's 40 s dead interval.\n- **Costs:** left at the default of 1 on every link. The direct r1–r3 path is one hop, so it wins over the two-hop path through r2.\n\n**Verification**\n- Adjacencies are Full on all four links, and all BFD sessions are up.\n- All six loopback pairs ping with 0% loss, each sourced from the local lo0 address.\n- Failover tested in both directions: disabling r1's ether3 moved r1's route to 10.255.0.3 onto ether2 in about 1 s, and disabling r3's ether3 did the same for 10.255.0.1. I re-enabled both interfaces afterwards, and the direct routes came back.\n\n**Problems you should know about**\n- **nw reported success for a command RouterOS rejected.** I sent an add with a bogus parameter through nw, and it printed \"OK Success\" while RouterOS returned \"bad parameter\". I used plain ssh for all writes and checks after that.\n- **r1 logins failed for a while.** Both nw and ssh were refused for r1 for a few minutes, while r2 and r3 kept working. About 30 seconds after I waited, r1 accepted logins again. I don't know the cause. My failed ssh attempts were one possible reason, but I can't confirm that. I did not try other credentials or touch users.\n- **Mid-test interface state:** ether3 was disabled on r1 and then on r3 during the failover tests, and both were re-enabled and verified.\n\nNothing outside /routing/ospf, /routing/bfd, /routing/id and /routing/filter was changed. I made no routing filter changes, and I left the routing IDs as they were."
+}

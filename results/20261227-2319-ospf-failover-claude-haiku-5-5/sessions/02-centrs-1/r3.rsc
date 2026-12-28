@@ -1,0 +1,19 @@
+/ip ssh set password-authentication=yes
+/interface bridge add comment=loopback name=lo0
+/interface ethernet set [ find default-name=ether1 ] disable-running-check=no
+/interface ethernet set [ find default-name=ether2 ] disable-running-check=no
+/interface ethernet set [ find default-name=ether3 ] disable-running-check=no
+/ip address add address=10.255.0.3 interface=lo0 network=10.255.0.3
+/ip address add address=10.0.23.3/24 comment="to r2" interface=ether2 network=10.0.23.0
+/ip address add address=10.0.13.3/24 comment="to r1" interface=ether3 network=10.0.13.0
+/ip dhcp-client add interface=ether1 name=client1
+/ip firewall filter add action=accept chain=input comment="monitoring pings" protocol=icmp
+/routing bfd configuration add comment=ospf-cable-bfd interfaces=ether2,ether3 min-rx=100ms min-tx=100ms multiplier=3
+/routing ospf instance add name=ospf-main router-id=main version=2 vrf=main
+/routing ospf area add area-id=0.0.0.0 instance=ospf-main name=backbone type=default
+/routing ospf interface-template add area=backbone cost=10 dead-interval=5s hello-interval=1s interfaces=ether2,ether3 type=ptp use-bfd=yes
+/routing ospf interface-template add area=backbone interfaces=lo0 passive
+/system identity set name=r3
+/user ssh-keys add info=quickchr@bench-27b3361d-r3 key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFDHYeYnuZTMJxh2otETzNQg1IenOwiCdGVBPHW14CcM quickchr@bench-27b3361d-r3" user=quickchr
+/user address= comment=system default user disabled=false group=full inactivity-policy=none inactivity-timeout=10m name=admin
+/user address= disabled=false group=full inactivity-policy=none inactivity-timeout=10m name=quickchr

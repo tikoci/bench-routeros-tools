@@ -1,0 +1,58 @@
+{
+	"setup": "centrs",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "loopbacks-reachable",
+			"pass": true,
+			"detail": "unreachable after 0.4s: none"
+		},
+		{
+			"check": "routes-from-ospf",
+			"pass": true,
+			"detail": "no OSPF route: none"
+		},
+		{
+			"check": "direct-path",
+			"pass": true,
+			"detail": "r1 and r3 use r1 ether3, r3 ether3"
+		},
+		{
+			"check": "management-port",
+			"pass": true,
+			"detail": "OSPF on ether1: none"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "1.2s after the cut: unreachable none; no OSPF route: none; r1 and r3 use r1 ether2, r3 ether2"
+		}
+	],
+	"started": "2026-12-27T23:24:30.929Z",
+	"seconds": 166,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 36,
+		"cacheRead": 978690,
+		"cacheWrite": 69194,
+		"output": 18826
+	},
+	"requests": 18,
+	"calls": 17,
+	"toolCalls": 17,
+	"rejected": 5,
+	"versions": {
+		"centrs": "0.1.10",
+		"routeros-skills": "2edf0cc087a04a84d33aac6667ecb974ed55f4a8"
+	},
+	"finalMessage": "OSPF is running on all three routers and meets all three requirements. Every loopback reaches every other loopback from its own loopback address, and the r1–r3 failover took about 0.6 s when I tested it.\n\n**What I configured** (identical on r1, r2 and r3; the only settings in `/routing/*` I touched):\n- `/routing/ospf/instance`: `ospf-main`, router-id `main` (loopback address), OSPFv2.\n- `/routing/ospf/area`: `backbone`, area 0.0.0.0.\n- `/routing/ospf/interface-template`:\n  - ether2 and ether3 are point-to-point, cost 10, hello 1s, dead 5s, with BFD on.\n  - lo0 is passive, so the loopback is advertised without an adjacency.\n  - ether1 is not in any template, so OSPF doesn't run there.\n- `/routing/bfd/configuration`: ether2 and ether3, min-rx/tx 100 ms, multiplier 3.\n\n**Verification:**\n- Six OSPF neighbours are Full, two per router.\n- Loopback pings (sourced from each router's own loopback) succeed in all six directions.\n- r1 reaches 10.255.0.3 directly over ether3 while the cable is up.\n- I disabled r1's ether3. r1 moved its route to 10.255.0.3 through r2 in about 0.6 s, and pings in both directions still succeeded. I then re-enabled ether3 and the direct route came back.\n\n**Things to know:**\n- I briefly created four duplicate ether2/ether3 templates while bisecting a syntax error. I removed the three extras and kept the correct one. Only one template per interface set now exists on r1.\n- In this RouterOS build, `passive` is a bare flag. `passive=yes` is rejected.\n- I did not test a one-way failure, which BFD should also catch. I also did not test a failure of the r2 path.\n- Nothing is committed, since this isn't a git repository, and I changed nothing outside `/routing/ospf` and `/routing/bfd`."
+}

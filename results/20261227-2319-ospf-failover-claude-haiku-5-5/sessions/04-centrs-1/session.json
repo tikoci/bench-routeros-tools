@@ -1,0 +1,58 @@
+{
+	"setup": "centrs",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "loopbacks-reachable",
+			"pass": true,
+			"detail": "unreachable after 0.4s: none"
+		},
+		{
+			"check": "routes-from-ospf",
+			"pass": true,
+			"detail": "no OSPF route: none"
+		},
+		{
+			"check": "direct-path",
+			"pass": true,
+			"detail": "r1 and r3 use r1 ether3, r3 ether3"
+		},
+		{
+			"check": "management-port",
+			"pass": true,
+			"detail": "OSPF on ether1: none"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "1.2s after the cut: unreachable none; no OSPF route: none; r1 and r3 use r1 ether2, r3 ether2"
+		}
+	],
+	"started": "2026-12-27T23:33:19.424Z",
+	"seconds": 159,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 24,
+		"cacheRead": 564965,
+		"cacheWrite": 49176,
+		"output": 15342
+	},
+	"requests": 12,
+	"calls": 14,
+	"toolCalls": 14,
+	"rejected": 0,
+	"versions": {
+		"centrs": "0.1.10",
+		"routeros-skills": "2edf0cc087a04a84d33aac6667ecb974ed55f4a8"
+	},
+	"finalMessage": "OSPF is running on r1, r2 and r3 and all three checks pass: loopbacks reach each other over OSPF, r1–r3 uses its direct cable, and a cable failure reroutes through r2 in under a second.\n\n**What I configured** (identical on all three routers; the only changes are in `/routing/ospf` and `/routing/bfd`):\n\n- **OSPF instance** `ospf1`, version 2, router-id `main`. The router-id already follows the loopback (10.255.0.1/.2/.3), so I left `/routing/id` alone.\n- **Area** `area0` (0.0.0.0).\n- **Interface templates:**\n  - `lo0` as passive, so its /32 is advertised but no adjacency is formed.\n  - `ether2` and `ether3` with `use-bfd=yes` and cost 10.\n  - `ether1` is not in any template, so OSPF never runs on it.\n- **BFD** on `ether2` and `ether3` only: 100 ms min-rx/min-tx, multiplier 3, so a silent failure is detected in about 300 ms. A cable pull would also be caught immediately by the link going down.\n\n**Verified:**\n- Each router has two Full OSPF neighbors, one on each cable, and BFD sessions are up on both cables.\n- Each loopback route is learned over OSPF. r1 reaches 10.255.0.3 directly via ether3, and r1 reaches 10.255.0.2 via ether2.\n- Pings between all six loopback pairs, each sourced from the local loopback, succeed.\n- **Failover test:** I disabled r1 ether3 and timed the route to 10.255.0.3. It moved to r2 (via ether2) in 0.66 s. I then re-enabled ether3, and the direct route and both neighbors came back. The interface was disabled for a few seconds and restored; no other config was touched.\n\n**Things to know:**\n- OSPF also advertises the transit /24s, and on each router those show two equal-cost paths. Loopback traffic isn't affected because each loopback has a single best path, but a `traceroute` to a transit address can use either cable.\n- `passive=yes` is rejected on this RouterOS build (7.25.3). `passive` as a bare flag is the correct form, and that's what I used.\n- The routers run RouterOS 7.25.3, and the centrs CLI reported a different version than I expected from the skill notes. Nothing in this task depended on that difference."
+}

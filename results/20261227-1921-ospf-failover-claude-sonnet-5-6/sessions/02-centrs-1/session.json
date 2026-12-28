@@ -1,0 +1,58 @@
+{
+	"setup": "centrs",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "loopbacks-reachable",
+			"pass": true,
+			"detail": "unreachable after 0.4s: none"
+		},
+		{
+			"check": "routes-from-ospf",
+			"pass": true,
+			"detail": "no OSPF route: none"
+		},
+		{
+			"check": "direct-path",
+			"pass": true,
+			"detail": "r1 and r3 use r1 ether3, r3 ether3"
+		},
+		{
+			"check": "management-port",
+			"pass": true,
+			"detail": "OSPF on ether1: none"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "1.2s after the cut: unreachable none; no OSPF route: none; r1 and r3 use r1 ether2, r3 ether2"
+		}
+	],
+	"started": "2026-12-27T19:23:44.365Z",
+	"seconds": 146,
+	"timedOut": false,
+	"models": [
+		"claude-sonnet-5-6"
+	],
+	"tokens": {
+		"input": 16,
+		"cacheRead": 232483,
+		"cacheWrite": 45819,
+		"output": 5623
+	},
+	"requests": 7,
+	"calls": 5,
+	"toolCalls": 2,
+	"rejected": 1,
+	"versions": {
+		"centrs": "0.1.10",
+		"routeros-skills": "2edf0cc087a04a84d33aac6667ecb974ed55f4a8"
+	},
+	"finalMessage": "OSPF is running on all three routers. Every router can ping the other two loopbacks from its own, and all adjacencies are Full.\n\n**What I configured**, all under `/routing/ospf`:\n\n| Setting | Value |\n|---|---|\n| Instance | OSPFv2, router ID set to each router's loopback address |\n| Area | backbone (0.0.0.0) |\n| `lo0` | passive, so the loopback is advertised but sends no hellos |\n| `ether2`, `ether3` | point-to-point, cost 10, hello 2 s, dead interval 8 s |\n| `ether1` | not included, so OSPF doesn't run on it |\n\n**What I tested**\n- **Normal path:** r1 and r3 reach each other in one hop over their direct cable.\n- **Rerouting:** I turned OSPF off on r3's `ether3`, the r1–r3 cable. Traffic went through r2 in both directions, and all six loopback pings had 0% loss.\n- **Restore:** after turning it back on, the direct path returned.\n\n**Not tested:** I didn't cut the cable itself, because that meant changing `/interface`, outside what you allowed. The rerouting test also doesn't show how fast a silent failure is noticed, since r3 told r1 through r2 that the link was gone. For a real cut, the 8-second dead interval should detect it and move traffic within your 15 seconds, even if the link still shows as up.\n\nI didn't add BFD, as these timers already leave enough margin for 15 seconds."
+}

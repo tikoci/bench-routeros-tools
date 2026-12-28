@@ -1,6 +1,6 @@
 /** What a run saves, and the choices that depend on it. Nothing here is ever overwritten. */
 import { existsSync, readdirSync, realpathSync } from "node:fs";
-import { link, mkdir, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ShellCall, Tokens } from "./agents.ts";
 import type { Limit } from "./relay.ts";
@@ -57,7 +57,6 @@ export interface Session {
 	toolCalls: number;
 	/** Those with a RouterOS command that was turned down. */
 	rejected: number;
-	limits: Limit[];
 	versions: Record<string, string>;
 	finalMessage: string;
 }
@@ -138,10 +137,28 @@ export async function readSessions(dir: string): Promise<{ index: number; sessio
 	return found.sort((a, b) => a.session.started.localeCompare(b.session.started));
 }
 
-/** The latest reading of each limit. A session that never reached the model has none. */
-export function latestLimits(sessions: readonly Pick<Session, "limits">[]): Limit[] {
-	return [...new Map(sessions.flatMap((s) => s.limits).map((l) => [l.window, l])).values()];
+/**
+ * How much of the subscription was used after the last session, for going on with the run
+ * later. That's the maintainer's business, so Git ignores the file and no result repeats it.
+ */
+const limitsFile = (dir: string) => join(dir, "limits.json");
+
+export async function readLimits(dir: string): Promise<Limit[]> {
+	const file = Bun.file(limitsFile(dir));
+	return (await file.exists()) ? ((await file.json()) as Limit[]) : [];
 }
+
+/** Keep the newer reading of each limit, and return them all. A session that never reached the model has none. */
+export async function updateLimits(dir: string, read: readonly Limit[]): Promise<Limit[]> {
+	const limits = [...new Map([...(await readLimits(dir)), ...read].map((l) => [l.window, l])).values()];
+	const part = `${limitsFile(dir)}.part`;
+	await writeFile(part, `${JSON.stringify(limits)}\n`);
+	await rename(part, limitsFile(dir));
+	return limits;
+}
+
+/** A transcript without the lines in which Claude Code reports how much of the subscription is used. */
+export const withoutUsage = (lines: readonly string[]): string[] => lines.filter((line) => !line.startsWith('{"type":"rate_limit_event"'));
 
 /** The planned sessions that still have to run. */
 export function unfinished(plan: Plan, sessions: readonly { index: number; session: Session }[]): { index: number; setup: string }[] {

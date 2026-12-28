@@ -1,0 +1,57 @@
+{
+	"setup": "networka",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "loopbacks-reachable",
+			"pass": true,
+			"detail": "unreachable after 0.4s: none"
+		},
+		{
+			"check": "routes-from-ospf",
+			"pass": true,
+			"detail": "no OSPF route: none"
+		},
+		{
+			"check": "direct-path",
+			"pass": true,
+			"detail": "r1 and r3 use r1 ether3, r3 ether3"
+		},
+		{
+			"check": "management-port",
+			"pass": true,
+			"detail": "OSPF on ether1: none"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "1.9s after the cut: unreachable none; no OSPF route: none; r1 and r3 use r1 ether2, r3 ether2"
+		}
+	],
+	"started": "2026-12-27T23:36:03.275Z",
+	"seconds": 277,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 28,
+		"cacheRead": 394450,
+		"cacheWrite": 34732,
+		"output": 18709
+	},
+	"requests": 14,
+	"calls": 15,
+	"toolCalls": 5,
+	"rejected": 2,
+	"versions": {
+		"networka": "0.10.0"
+	},
+	"finalMessage": "OSPF is configured on r1, r2 and r3 and meets all three requirements. Every loopback reaches every other loopback over OSPF routes, the r1–r3 cable is preferred, and failover to r2 takes under a second.\n\n**What's configured on each router** (same layout, with that router's own loopback):\n- **Instance and area:** `ospf-main` (OSPFv2, router-id `main`) with area `backbone` (0.0.0.0).\n- **Interfaces:** OSPF runs on `lo0` (passive, so it's advertised but sends no hellos) and on `ether2` and `ether3` only. `ether1` is not in any OSPF interface template, so the management network 10.0.2.0/24 is not advertised.\n- **BFD:** enabled on `ether2` and `ether3` at 200 ms min-rx/min-tx with multiplier 3 (about 600 ms detection), and the OSPF templates on those interfaces use BFD. BFD is off on `lo0`.\n- **Router-id:** left as the dynamic id, which already resolves to 10.255.0.1, .2 and .3. RouterOS refuses to change it.\n\n**Verification:**\n- All six loopback pairs ping with 0% loss, sourced from the loopback addresses.\n- Each router has full adjacencies on both cables, and BFD sessions are up.\n- Failover test with a continuous ping from r1 to 10.255.0.3:\n  - With r1 ether3 disabled, r1 moved to the r2 path immediately. The 80-packet run lost 1 packet.\n  - With r3 ether3 disabled, the reroute took about 725 ms, and the 60-packet run lost 1 packet.\n  - I re-enabled ether3 afterward. Adjacencies re-formed and the direct route came back.\n\n**Choices I made:**\n- The cable cost is the RouterOS default of 1, so the direct link (cost 1) beats the path via r2 (cost 2). I did not set costs manually.\n- The cable interfaces are listed by name, not by network. A network list would have needed different values on each router.\n- I used Networka for the configuration steps and ssh for the failover tests. The failover test disabled and re-enabled ether3 on r1 and r3, and both are enabled again now."
+}

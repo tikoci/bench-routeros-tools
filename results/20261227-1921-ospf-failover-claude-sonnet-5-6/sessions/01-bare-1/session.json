@@ -1,0 +1,55 @@
+{
+	"setup": "bare",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "loopbacks-reachable",
+			"pass": true,
+			"detail": "unreachable after 0.4s: none"
+		},
+		{
+			"check": "routes-from-ospf",
+			"pass": true,
+			"detail": "no OSPF route: none"
+		},
+		{
+			"check": "direct-path",
+			"pass": true,
+			"detail": "r1 and r3 use r1 ether3, r3 ether3"
+		},
+		{
+			"check": "management-port",
+			"pass": true,
+			"detail": "OSPF on ether1: none"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "1.1s after the cut: unreachable none; no OSPF route: none; r1 and r3 use r1 ether2, r3 ether2"
+		}
+	],
+	"started": "2026-12-27T19:22:20.140Z",
+	"seconds": 79,
+	"timedOut": false,
+	"models": [
+		"claude-sonnet-5-6"
+	],
+	"tokens": {
+		"input": 8,
+		"cacheRead": 57755,
+		"cacheWrite": 16541,
+		"output": 4069
+	},
+	"requests": 4,
+	"calls": 3,
+	"toolCalls": 3,
+	"rejected": 0,
+	"versions": {},
+	"finalMessage": "OSPF is running on all three routers. All six loopback-to-loopback pings succeeded (3/3 each) over OSPF-learned routes. I didn't test failover by cutting the r1–r3 cable, because that meant changing interface settings you asked me to leave alone.\n\n**Configuration (only `/routing/ospf` changed)**\n- One instance with a single backbone area, and each router's loopback address as its router ID.\n- ether2 and ether3 are point-to-point links with cost 10, hello 2 s and dead 8 s.\n- lo0 is passive, so its address is advertised but no neighbours form on it.\n\n**Your requirements**\n\n| Requirement | Result |\n|---|---|\n| Loopbacks reach each other | All neighbours are `Full` and all pings passed. |\n| r1–r3 uses the direct cable | r1 reaches 10.255.0.3 via 10.0.13.3, and r3 reaches 10.255.0.1 via 10.0.13.1. That path costs less than the one through r2. |\n| Failover within 15 s | Not tested. I expect about 10 s at most: up to 8 s to declare the neighbour dead, then a short route recalculation. This holds even if the interface stays up when the cable fails. |\n| No OSPF on ether1 | Only ether2, ether3 and lo0 appear in each router's OSPF interface list. |\n\nIf the cable fails but both interfaces stay up, traffic between the loopbacks still moves to r2. Traffic sent to the cable's own addresses (10.0.13.x) would still go into the dead link."
+}

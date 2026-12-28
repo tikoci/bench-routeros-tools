@@ -7,8 +7,8 @@ An agent gets a task on a small network of real RouterOS routers (CHRs run by
 reads the routing table, pulls cables and compares the configuration. No model judges
 another model's work.
 
-**Status (December 2026):** rebuilt around scenarios. There are no new results
-yet. The earlier benchmark and its results are in [archive/2026-06](archive/2026-06/).
+**Status (December 2026):** rebuilt around scenarios, with [first results](#results). The
+earlier benchmark and its results are in [archive/2026-06](archive/2026-06/).
 
 ## Check the scenarios
 
@@ -90,7 +90,8 @@ has no web access because the solutions in this repo are public. It doesn't hold
 sign-in either: a relay outside the sandbox adds that to each request to the model.
 
 A run saves its plan and, for each session, the prompt, the transcript, the routers' final
-configuration and the grade:
+configuration and the grade. How much of your limits is used goes only into `limits.json`,
+which Git ignores. The grade is one of:
 
 | Outcome | Means |
 | --- | --- |
@@ -98,10 +99,27 @@ configuration and the grade:
 | unclear | the network couldn't be read afterwards, or the agent ended early while its model worked. It may have caused that, so a person has to look; the report counts these apart |
 | error | the model's API failed, for example at a usage limit; the session runs again |
 
+## Results
+
+Claude Code at high effort on `ospf-failover`, RouterOS 7.25.3, two sessions per setup. The
+numbers are medians:
+
+| Model | Setup | Passed | Time | Commands | Input tokens |
+| --- | --- | --- | --- | --- | --- |
+| [Sonnet 5.6](results/20261227-1921-ospf-failover-claude-sonnet-5-6/) | bare | 2 of 2 | 1:39 | 3 | 76k |
+| | centrs | 2 of 2 | 2:28 | 5.5 | 272k |
+| | networka | 2 of 2 | 3:32 | 5.5 | 145k |
+| [Haiku 5.5](results/20261227-2319-ospf-failover-claude-haiku-5-5/) | bare | 2 of 2 | 3:02 | 11.5 | 298k |
+| | centrs | 2 of 2 | 2:43 | 15.5 | 831k |
+| | networka | 2 of 2 | 5:15 | 20 | 607k |
+
+Every session passed, so this scenario is too easy to show whether a tool helps an agent
+succeed. Two sessions per setup are too few to rank the setups by time or tokens.
+
 ## What comes next
 
-1. **A first comparison:** OSPF with the three setups.
-2. **More scenarios**: policy routing, VLANs, firewall and NAT, WireGuard, repairing a
+1. **A comparison on `two-isps`**, which is harder.
+2. **More scenarios**: VLANs, firewall and NAT, WireGuard, repairing a
    broken network, MLAG.
 3. **[rosetta](https://github.com/tikoci/rosetta)** as a setup, once it follows the new
    manual.mikrotik.com.

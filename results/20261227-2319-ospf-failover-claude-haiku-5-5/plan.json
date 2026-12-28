@@ -1,0 +1,20 @@
+{
+	"scenario": "ospf-failover",
+	"routeros": "7.25.3",
+	"agent": "claude",
+	"agentVersion": "2.1.358",
+	"model": "claude-haiku-5-5",
+	"effort": "high",
+	"minutes": 30,
+	"sessions": [
+		"bare",
+		"centrs",
+		"networka",
+		"centrs",
+		"networka",
+		"bare"
+	],
+	"inputs": "36bb89bf8c022098",
+	"commit": "4aec8e2ea648",
+	"created": "2026-12-27T23:19:26.429Z"
+}

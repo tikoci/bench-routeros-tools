@@ -22,4 +22,5 @@ archive/2026-06/data/live_cache/
 # Tools installed for the setups
 .tools/
 
-# Held while a run is worked on
+# How much of the maintainer's subscription a run had used
+results/*/limits.json
