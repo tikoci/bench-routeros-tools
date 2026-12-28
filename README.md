@@ -13,7 +13,7 @@ results yet. The earlier benchmark and its results are in
 
 ## Check the scenarios
 
-Needs [Bun](https://bun.sh), QEMU and about 2 GB of free memory.
+Needs [Bun](https://bun.sh), QEMU and about 3 GB of free memory.
 
 ```sh
 bun install
@@ -31,6 +31,7 @@ labs whose answer is known:
 | Scenario | The agent has to |
 | --- | --- |
 | [ospf-failover](suites/scenarios/ospf-failover/task.md) | set up OSPF on three routers so that traffic survives a cable failure |
+| [two-isps](suites/scenarios/two-isps/task.md) | send staff and guests through different internet providers, each taking over for the other |
 
 ## Add a scenario
 
