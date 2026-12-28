@@ -234,10 +234,11 @@ async function runLocked(options: Parameters<typeof runPlan>[0]): Promise<Stoppe
 	const lab = new Lab({ prefix, dir: scenarioDir, scenario, version: plan.routeros, signal });
 	try {
 		await lab.boot();
+		// Before the scenario's firewall, which may block the test itself.
+		await lab.requireIsolated();
 		await lab.configure();
 		await lab.snapshot();
 		onProgress(`the lab is up on RouterOS ${lab.reportedVersion}`);
-		await lab.requireIsolated();
 		const keys = await hostKeys(lab);
 		for (const [name, setup] of setups) {
 			await smokeTest(lab, name, setup, agent, keys, signal);
