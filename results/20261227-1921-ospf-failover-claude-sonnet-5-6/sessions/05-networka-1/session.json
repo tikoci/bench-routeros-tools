@@ -1,0 +1,57 @@
+{
+	"setup": "networka",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "loopbacks-reachable",
+			"pass": true,
+			"detail": "unreachable after 0.4s: none"
+		},
+		{
+			"check": "routes-from-ospf",
+			"pass": true,
+			"detail": "no OSPF route: none"
+		},
+		{
+			"check": "direct-path",
+			"pass": true,
+			"detail": "r1 and r3 use r1 ether3, r3 ether3"
+		},
+		{
+			"check": "management-port",
+			"pass": true,
+			"detail": "OSPF on ether1: none"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "1.9s after the cut: unreachable none; no OSPF route: none; r1 and r3 use r1 ether2, r3 ether2"
+		}
+	],
+	"started": "2026-12-27T19:31:20.406Z",
+	"seconds": 280,
+	"timedOut": false,
+	"models": [
+		"claude-sonnet-5-6"
+	],
+	"tokens": {
+		"input": 14,
+		"cacheRead": 144692,
+		"cacheWrite": 20333,
+		"output": 5308
+	},
+	"requests": 7,
+	"calls": 6,
+	"toolCalls": 4,
+	"rejected": 0,
+	"versions": {
+		"networka": "0.10.0"
+	},
+	"finalMessage": "OSPF is running on all three routers. All six loopback-to-loopback pings got 3 of 3 replies, but **I did not test failover by cutting the r1–r3 cable**.\n\n**Configuration on each router**\n- Instance `ospf-v2` with a single backbone area, and router ID set to the router's own loopback address.\n- ether2 and ether3 are point-to-point links with cost 10, hello 2 s and dead 8 s.\n- lo0 is passive, so its address is advertised but no neighbors form on it.\n- ether1 is not in any OSPF template, so OSPF doesn't run there.\n\nI changed only `/routing/ospf`.\n\n**What I checked**\n- Every router has two neighbors in `Full` state.\n- Each router reaches the other two loopbacks over OSPF routes, using the direct cable.\n- Traceroutes between r1 and r3, in both directions, show a single direct hop.\n- r2 has IP forwarding on and no rule that would block traffic passing through it.\n\n**Failover**\nIf the r1–r3 cable fails, even with both ports still showing link up, r1 and r3 should drop each other as neighbors within about 8 seconds. Traffic should then go through r2, inside your 15-second limit. That is based on the timer settings, not a measurement, because testing it meant disabling an interface, which is outside what you allowed me to change."
+}

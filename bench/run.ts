@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { type Agent, AGENTS, reference, type Transcript } from "./agents.ts";
 import { requireChecks } from "./check.ts";
 import { Lab } from "./lab.ts";
-import { type Limit, Relay } from "./relay.ts";
-import { exhausted, isRejection, latestLimits, lock, newAttempt, type Outcome, type Plan, readSessions, redact, type Session, save, unfinished } from "./results.ts";
+import { Relay } from "./relay.ts";
+import { exhausted, isRejection, lock, newAttempt, type Outcome, type Plan, readLimits, readSessions, redact, type Session, save, unfinished, updateLimits, withoutUsage } from "./results.ts";
 import { HOME, type Mount, runInSandbox } from "./sandbox.ts";
 import { loadScenario, type Scenario, SCENARIOS_DIR } from "./scenario.ts";
 import { countBase, isStrict, loadSetup, must, prepareBase, prompt, readUses, type Setup, SETUPS_DIR, USES } from "./setups.ts";
@@ -139,9 +139,12 @@ export function judge(ended: { transcript: Pick<Transcript, "finished" | "error"
 /** Run one session in a lab that was just reset, and save it. */
 async function runSession(options: {
 	plan: Plan; agent: Agent; lab: Lab; scenario: Scenario; task: string;
-	setupName: string; setup: Setup; keys: string; dir: string; signal: AbortSignal;
+	setupName: string; setup: Setup; keys: string;
+	/** The run's directory, and this attempt's inside it. */
+	runDir: string; dir: string;
+	signal: AbortSignal;
 }): Promise<Session> {
-	const { plan, agent, lab, scenario, task, setupName, setup, keys, dir, signal } = options;
+	const { plan, agent, lab, scenario, task, setupName, setup, keys, runDir, dir, signal } = options;
 	// The only secrets in the sandbox. They die with the lab, but don't belong in a public file.
 	const passwords = lab.routers.map((router) => lab.access(router).login.password);
 	const publish = (file: string, content: unknown) =>
@@ -162,7 +165,7 @@ async function runSession(options: {
 		});
 		const seconds = Math.round((performance.now() - start) / 1000);
 		signal.throwIfAborted();
-		await publish("transcript.jsonl", `${output.join("\n")}\n`);
+		await publish("transcript.jsonl", `${withoutUsage(output).join("\n")}\n`);
 		if (ran.stderr.trim() !== "") await publish("stderr.txt", ran.stderr);
 
 		const transcript = agent.read(output);
@@ -172,7 +175,7 @@ async function runSession(options: {
 			calls: transcript.calls.length,
 			uses: await place.uses(),
 			rejected: transcript.calls.filter(isRejection).length,
-			limits: relay?.limits ?? [], versions: place.versions, finalMessage: transcript.finalMessage,
+			versions: place.versions, finalMessage: transcript.finalMessage,
 		};
 		if (session.outcome !== "error") {
 			let configs: string[][] = [];
@@ -189,6 +192,8 @@ async function runSession(options: {
 			if (session.outcome === "graded") requireChecks(session.checks, scenario.checks);
 			session.pass = session.outcome === "graded" && session.checks.every((c) => c.pass);
 		}
+		// Before the session counts as done: resuming relies on it.
+		await updateLimits(runDir, relay?.limits ?? []);
 		// Last: an attempt without this file was cut off.
 		await publish("session.json", session);
 		return session;
@@ -225,9 +230,9 @@ async function runLocked(options: Parameters<typeof runPlan>[0]): Promise<Stoppe
 	const left = unfinished(plan, earlier);
 	if (left.length === 0) return undefined;
 
-	const seen: { limits: Limit[] }[] = earlier.map((e) => e.session);
+	let limits = await readLimits(dir);
 	const limitReached = (): Stopped | undefined => {
-		const reached = exhausted(latestLimits(seen), maxUsed, Date.now()).sort((a, b) => b.resetsAt.localeCompare(a.resetsAt));
+		const reached = exhausted(limits, maxUsed, Date.now()).sort((a, b) => b.resetsAt.localeCompare(a.resetsAt));
 		const [last] = reached;
 		if (!last) return undefined;
 		return { reason: "limit", until: last.resetsAt, detail: reached.map((l) => `${Math.round(l.used * 100)}% of the ${l.window === "week" ? "weekly" : "5-hour"} limit is used`).join(", ") };
@@ -265,10 +270,10 @@ async function runLocked(options: Parameters<typeof runPlan>[0]): Promise<Stoppe
 			await lab.reset();
 			const attempt = await newAttempt(dir, index, setupName);
 			onProgress(`session ${index + 1} of ${plan.sessions.length}: ${setupName}`);
-			const session = await runSession({ plan, agent, lab, scenario, task, setupName, setup, keys, dir: attempt, signal });
+			const session = await runSession({ plan, agent, lab, scenario, task, setupName, setup, keys, runDir: dir, dir: attempt, signal });
 			const failed = session.checks.filter((c) => !c.pass).map((c) => c.check);
 			onProgress(`  ${session.outcome === "graded" ? (session.pass ? "pass" : `fail: ${failed.join(", ")}`) : `${session.outcome}: ${session.error}`} (${session.seconds}s, ${session.calls} commands)`);
-			seen.push(session);
+			limits = await readLimits(dir);
 			// Stop at the first one: whatever caused it, such as a spent limit, would hit the next too.
 			if (session.outcome === "error") return limitReached() ?? { reason: "error", detail: session.error ?? "unknown" };
 		}

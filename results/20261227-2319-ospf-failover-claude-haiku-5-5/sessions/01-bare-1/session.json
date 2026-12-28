@@ -1,0 +1,55 @@
+{
+	"setup": "bare",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "loopbacks-reachable",
+			"pass": true,
+			"detail": "unreachable after 0.4s: none"
+		},
+		{
+			"check": "routes-from-ospf",
+			"pass": true,
+			"detail": "no OSPF route: none"
+		},
+		{
+			"check": "direct-path",
+			"pass": true,
+			"detail": "r1 and r3 use r1 ether3, r3 ether3"
+		},
+		{
+			"check": "management-port",
+			"pass": true,
+			"detail": "OSPF on ether1: none"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "1.9s after the cut: unreachable none; no OSPF route: none; r1 and r3 use r1 ether2, r3 ether2"
+		}
+	],
+	"started": "2026-12-27T23:20:54.321Z",
+	"seconds": 211,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 18,
+		"cacheRead": 172808,
+		"cacheWrite": 34080,
+		"output": 13431
+	},
+	"requests": 9,
+	"calls": 8,
+	"toolCalls": 8,
+	"rejected": 3,
+	"versions": {},
+	"finalMessage": "OSPF is configured on all three routers and checks out: every router reaches the other two loopbacks from its own loopback address, and r1–r3 failover takes about 1 second.\n\n**What's configured** (same on each router, only the router-id differs):\n- **Instance `ospf-inst`**, OSPFv2, router-id set to the router's loopback (10.255.0.1/2/3).\n- **Backbone area 0.0.0.0** with two interface templates:\n  - `ether2,ether3` as point-to-point, cost 10 on every cable, with `use-bfd=yes`.\n  - `lo0` as passive, so its /32 is advertised but no hellos are sent.\n- **BFD** on `ether2,ether3`: 100 ms interval, multiplier 3.\n- **ether1 is not in any OSPF template**, so OSPF never runs on the management port.\n\n**Verified:**\n- All three adjacencies are Full, on ether2/ether3 only, and BFD is up on both cables on every router.\n- All six loopback-to-loopback pings, sourced from the local loopback, succeed with 0% loss.\n- With the r1–r3 cable up, r1 reaches 10.255.0.3 directly via ether3.\n- I disabled r1 ether3 and r1 reached 10.255.0.3 via r2 in about 1 second. r3 still reached r1's loopback through r2. After re-enabling ether3, the direct route came back and the adjacency re-formed.\n\n**Choices I made:**\n- Cost 10 on all three cables. The direct r1–r3 path (10) beats the r2 path (20), so the direct cable is preferred while it is up.\n- BFD makes failover fast even if a failure leaves the link up but drops traffic. I only tested the interface-disable case, not a silent failure.\n- Changes are on the routers only. There is no git repo here, so nothing was committed."
+}

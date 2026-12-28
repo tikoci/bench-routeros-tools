@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { report } from "../../bench/report.ts";
-import { exhausted, isRejection, latestLimits, lock, newAttempt, type Plan, readSessions, redact, type Session, save, sessionOrder, unfinished } from "../../bench/results.ts";
+import { exhausted, isRejection, lock, newAttempt, type Plan, readLimits, readSessions, redact, type Session, save, sessionOrder, unfinished, updateLimits, withoutUsage } from "../../bench/results.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "bench-test-"));
 afterAll(() => rm(dir, { recursive: true }));
@@ -11,7 +11,7 @@ afterAll(() => rm(dir, { recursive: true }));
 const plan: Plan = { scenario: "s", routeros: "7.25.3", agent: "claude", agentVersion: "1.0.0", model: "m", effort: "high", minutes: 30, sessions: ["a", "b", "b", "a"], inputs: "", commit: "", created: "" };
 const session = (change: Partial<Session>): Session => ({
 	setup: "a", outcome: "graded", pass: true, checks: [], started: "", seconds: 60, timedOut: false, models: [], calls: 4, uses: {},
-	rejected: 0, requests: 1, limits: [], versions: {}, finalMessage: "", ...change,
+	rejected: 0, requests: 1, versions: {}, finalMessage: "", ...change,
 });
 
 test("each round holds every setup once and starts with another one", () => {
@@ -57,17 +57,23 @@ test("an error or a cut-off attempt runs again beside the old one; any other res
 	expect((await readdir(second)).filter((name) => name.endsWith(".part"))).toEqual([]);
 });
 
-test("the latest reading of each limit survives a session without one, and ten attempts", async () => {
-	const run = await mkdtemp(join(tmpdir(), "bench-test-"));
-	try {
-		const reading = (window: "5 hours" | "week", used: number) => ({ window, used, resetsAt: "2026-12-28T16:00:00.000Z" });
-		for (let i = 1; i <= 11; i++) {
-			const limits = i === 11 ? [] : [reading("5 hours", i / 100), ...(i === 1 ? [reading("week", 0.9)] : [])];
-			await save(join(await newAttempt(run, 0, "a"), "session.json"), session({ outcome: "error", started: `2026-12-27T00:00:${String(i).padStart(2, "0")}Z`, limits }));
-		}
-		expect(latestLimits((await readSessions(run)).map((s) => s.session))).toEqual([reading("5 hours", 0.1), reading("week", 0.9)]);
-	} finally {
-		await rm(run, { recursive: true });
+test("the latest reading of each limit survives a session without one", async () => {
+	const reading = (window: "5 hours" | "week", used: number) => ({ window, used, resetsAt: "2026-12-28T16:00:00.000Z" });
+	expect(await readLimits(dir)).toEqual([]);
+	await updateLimits(dir, [reading("5 hours", 0.1), reading("week", 0.9)]);
+	await updateLimits(dir, [reading("5 hours", 0.2)]);
+	expect(await updateLimits(dir, [])).toEqual([reading("5 hours", 0.2), reading("week", 0.9)]);
+	expect(await readLimits(dir)).toEqual([reading("5 hours", 0.2), reading("week", 0.9)]);
+});
+
+test("a transcript loses the lines on the subscription's use, but not a mention of them", () => {
+	const kept = ['{"type":"system"}', String.raw`{"type":"assistant","text":"{\"type\":\"rate_limit_event\"}"}`];
+	expect(withoutUsage([kept[0]!, '{"type":"rate_limit_event","rate_limit_info":{}}', kept[1]!])).toEqual(kept);
+});
+
+test("Git ignores the file with the limits, also half-written", () => {
+	for (const name of ["limits.json", "limits.json.part"]) {
+		expect(Bun.spawnSync(["git", "check-ignore", "-q", `results/some-run/${name}`], { cwd: join(import.meta.dir, "../..") }).exitCode).toBe(0);
 	}
 });
 

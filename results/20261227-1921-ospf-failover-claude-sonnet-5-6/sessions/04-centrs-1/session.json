@@ -1,0 +1,58 @@
+{
+	"setup": "centrs",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "loopbacks-reachable",
+			"pass": true,
+			"detail": "unreachable after 0.4s: none"
+		},
+		{
+			"check": "routes-from-ospf",
+			"pass": true,
+			"detail": "no OSPF route: none"
+		},
+		{
+			"check": "direct-path",
+			"pass": true,
+			"detail": "r1 and r3 use r1 ether3, r3 ether3"
+		},
+		{
+			"check": "management-port",
+			"pass": true,
+			"detail": "OSPF on ether1: none"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "1.9s after the cut: unreachable none; no OSPF route: none; r1 and r3 use r1 ether2, r3 ether2"
+		}
+	],
+	"started": "2026-12-27T19:28:44.512Z",
+	"seconds": 150,
+	"timedOut": false,
+	"models": [
+		"claude-sonnet-5-6"
+	],
+	"tokens": {
+		"input": 16,
+		"cacheRead": 232471,
+		"cacheWrite": 32863,
+		"output": 4647
+	},
+	"requests": 7,
+	"calls": 6,
+	"toolCalls": 3,
+	"rejected": 1,
+	"versions": {
+		"centrs": "0.1.10",
+		"routeros-skills": "2edf0cc087a04a84d33aac6667ecb974ed55f4a8"
+	},
+	"finalMessage": "OSPF is running on all three routers and meets your three requirements. I didn't test an actual cable failure, because that meant changing interfaces outside `/routing`.\n\n**Configured on each router**\n- An OSPF instance `ospf-main` with area `backbone`, using the loopback address as router ID.\n- ether2 and ether3 as point-to-point links, cost 10, hello 2 s, dead 8 s.\n- lo0 as passive, so its address is advertised but no neighbours form on it.\n- ether1 is in no template, so OSPF doesn't run on it.\n\n**Checked**\n- **Neighbours:** every router has both neighbours in Full state.\n- **Loopbacks:** all six loopback-to-loopback pings, sourced from the router's own loopback, passed over OSPF routes.\n- **Normal path:** r1 and r3 reach each other directly in one hop.\n- **Path via r2:** I briefly removed ether3 from OSPF on r1 and r3. Traceroutes in both directions then went through r2. I restored it, and traffic returned to the direct cable.\n\n**Failover time:** if the direct cable stops passing traffic but both ports still show link up, the routers drop the neighbour within 8 seconds and reroute through r2. That should be about 10 seconds in total, inside your 15-second limit. This figure comes from the timer settings, not a measurement. If a port does lose link, OSPF should react sooner."
+}

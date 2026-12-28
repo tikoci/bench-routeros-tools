@@ -1,0 +1,20 @@
+{
+	"scenario": "ospf-failover",
+	"routeros": "7.25.3",
+	"agent": "claude",
+	"agentVersion": "2.1.358",
+	"model": "claude-sonnet-5-6",
+	"effort": "high",
+	"minutes": 30,
+	"sessions": [
+		"bare",
+		"centrs",
+		"networka",
+		"centrs",
+		"networka",
+		"bare"
+	],
+	"inputs": "7694b01b1ba7512c",
+	"commit": "c93d4f9a67ab",
+	"created": "2026-12-27T19:21:08.704Z"
+}

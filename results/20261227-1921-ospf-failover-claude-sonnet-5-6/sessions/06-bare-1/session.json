@@ -1,0 +1,55 @@
+{
+	"setup": "bare",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "loopbacks-reachable",
+			"pass": true,
+			"detail": "unreachable after 0.4s: none"
+		},
+		{
+			"check": "routes-from-ospf",
+			"pass": true,
+			"detail": "no OSPF route: none"
+		},
+		{
+			"check": "direct-path",
+			"pass": true,
+			"detail": "r1 and r3 use r1 ether3, r3 ether3"
+		},
+		{
+			"check": "management-port",
+			"pass": true,
+			"detail": "OSPF on ether1: none"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "1.9s after the cut: unreachable none; no OSPF route: none; r1 and r3 use r1 ether2, r3 ether2"
+		}
+	],
+	"started": "2026-12-27T19:36:05.082Z",
+	"seconds": 118,
+	"timedOut": false,
+	"models": [
+		"claude-sonnet-5-6"
+	],
+	"tokens": {
+		"input": 8,
+		"cacheRead": 63346,
+		"cacheWrite": 15208,
+		"output": 4390
+	},
+	"requests": 4,
+	"calls": 3,
+	"toolCalls": 3,
+	"rejected": 0,
+	"versions": {},
+	"finalMessage": "OSPF is now set up on r1, r2 and r3, and every router reaches the other two loopbacks from its own loopback over OSPF routes.\n\n**Configuration on each router** (only under `/routing/ospf`):\n- An OSPFv2 instance `ospf-v2`, with the router ID set to that router's loopback address, and a single `backbone` area.\n- ether2 and ether3 as point-to-point links, with a 2 s hello and 8 s dead interval.\n- lo0 as passive, so the loopback is advertised but no neighbors form on it.\n- Nothing on ether1.\n\n**Checked**\n- All neighbors are Full, and all six loopback-to-loopback pings succeeded with no loss.\n- r1 and r3 reach each other's loopbacks over their direct cable.\n- With r1's ether3 temporarily set to passive in OSPF, r1–r3 traffic went through r2 in both directions with no ping loss. The traceroute from r1 showed the hop through r2.\n- After I restored it, the direct route came back and all neighbors were Full again.\n\n**Not tested:** I didn't fail the actual cable, because that meant changing interface settings, which you ruled out. The passive test shows that the path through r2 works, but not how long detection takes. If the cable stops passing packets while both ports stay up, the 8 s dead interval should move traffic to r2 in under 10 seconds, within your 15-second limit."
+}
