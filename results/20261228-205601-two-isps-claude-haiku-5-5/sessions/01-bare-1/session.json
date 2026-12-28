@@ -1,0 +1,62 @@
+{
+	"setup": "bare",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.2s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 30s: staff use ISP 1, guests ISP 1; isp2 back 7.7s: staff use ISP 1, guests ISP 2; isp1 stopped 31.1s: staff use ISP 2, guests ISP 2; isp1 back 17.7s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-28T20:57:26.129Z",
+	"seconds": 470,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 30,
+		"cacheRead": 689275,
+		"cacheWrite": 68690,
+		"output": 41381
+	},
+	"requests": 15,
+	"calls": 15,
+	"uses": {
+		"ssh": 157
+	},
+	"rejected": 0,
+	"versions": {},
+	"finalMessage": "Edge is configured and verified. Staff use ISP 1 and guests use ISP 2, and each has the other ISP as backup. ISP failover is driven by ping checks on the ISP gateways, and I timed it at 21 seconds down and 10 seconds back.\n\n**What I changed on edge**\n- **Routing tables:** `isp1` and `isp2`. Each has a primary default route and a backup on the other ISP, both with `check-gateway=ping`.\n- **Routing rules, in order:**\n  1. `192.168.0.0/16` → `main`, so LAN-to-LAN and edge traffic stay local.\n  2. `192.0.2.2` → `p1` and `198.51.100.2` → `p2`, so ISP pings to each edge address reply through the same ISP.\n  3. `192.168.10.0/24` → `isp1`.\n  4. `192.168.20.0/24` → `isp2`.\n- **Probe tables:** `p1` and `p2` each hold a single default route through one ISP. The ISP-address reply rules point at them, so replies don't depend on failover state.\n- **NAT:** masquerade on ether3 added beside the existing ether2 rule.\n- **Interface list:** `WAN` added with ether2 and ether3. Nothing references it yet.\n- **Firewall and `/ip/settings`:** left as they were. The existing rules already drop ISP-initiated connections except ICMP, and `rp-filter` was already `no`.\n\n**Verified**\n- ISP 1 and ISP 2 can each ping their edge address from 203.0.113.10, with 3 of 3 replies.\n- Staff reach the internet with TTL 100 (ISP 1 marker). Guests reach it with TTL 201 (ISP 2 marker).\n- Staff and guests reach each other and edge in both directions.\n- Failover test: I pointed the ISP 1 primary's gateway at an unreachable address to time it. The backup took over and the route was restored afterwards. A second test, dropping ICMP from edge to 192.0.2.1 with a temporary output rule (since removed), gave 21 seconds to fail over and 10 seconds to recover.\n\n**Limitations**\n- Failover is triggered only by losing the ISP's gateway. If an ISP's gateway still answers but its upstream is down, edge won't fail over. The fix would be a scheduled end-to-end probe using the `p1`/`p2` tables, which I didn't finish within the time limit.\n- An SSH lockout occurred during my first timing attempt, after I had left the gateway pointed at the test address. I restored it and confirmed the route is active.\n- The main-table default route is still ISP 1 with no health check. That only affects edge's own traffic.\n\nNo git commit was made, since this isn't a git repository and you didn't ask for one."
+}

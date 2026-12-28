@@ -1,0 +1,65 @@
+{
+	"setup": "networka",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.3s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 30s: staff use ISP 1, guests ISP 1; isp2 back 7.7s: staff use ISP 1, guests ISP 2; isp1 stopped 31.6s: staff use ISP 2, guests ISP 2; isp1 back 7.3s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-28T20:19:41.400Z",
+	"seconds": 574,
+	"timedOut": false,
+	"models": [
+		"claude-sonnet-5-6"
+	],
+	"tokens": {
+		"input": 22,
+		"cacheRead": 349050,
+		"cacheWrite": 52093,
+		"output": 17270
+	},
+	"requests": 11,
+	"calls": 11,
+	"uses": {
+		"nw": 6,
+		"ssh": 68
+	},
+	"rejected": 0,
+	"versions": {
+		"networka": "0.10.0"
+	},
+	"finalMessage": "edge is set up for all five requirements, and they passed my tests. I simulated the outages with temporary drop rules on edge, not by breaking the ISPs themselves, and removed those rules afterwards.\n\n**What changed on edge**\n- **Routing:** staff uses ISP 1 first and guests use ISP 2 first, each falling back to the other. Edge's own traffic prefers ISP 1.\n- **Outage detection:** edge pings two hosts beyond each ISP (`203.0.113.21` and `.22` via ISP 1, `.41` and `.42` via ISP 2). This catches an ISP that is dead while its link and gateway still respond.\n- **Replies:** traffic from each ISP address leaves through that same ISP.\n- **NAT:** I added masquerade on `ether3`. The firewall filter rules are unchanged.\n- **Old route:** the single static default route through ISP 1 is gone.\n\n**Test results**\n\n| Test | Result |\n| --- | --- |\n| Normal operation | Staff went out through ISP 1 and guests through ISP 2 |\n| ISP 1 dead, gateway still answering | Staff moved to ISP 2 in about 30 s and back in about 7 s |\n| ISP 2 completely silent | Guests moved to ISP 1 in about 30 s and back in about 9 s |\n| Pings from `203.0.113.10` to both ISP addresses | Answered through both ISPs |\n| Both ISPs down | Staff and guests still reached edge and each other |\n| ISPs opening a web connection to edge | Blocked on both |\n\nI didn't test an ISP opening a connection into the staff or guest network, since the ISPs have no route there. The firewall rule that blocks it is unchanged and also covers `ether3`.\n\n**Things to know**\n- **Open connections:** when a network switches ISP, its public address changes, so TCP sessions such as downloads or VPNs have to reconnect. A continuous ping carried on by itself in both directions of the switch.\n- **Ping targets:** if both hosts for one ISP stop answering pings, edge treats that ISP as down, even if it works. On a real network, choose reliable targets run by separate operators.\n- **Edge's own traffic:** anything edge itself sends to one of those four hosts always uses that host's ISP. Staff and guest traffic isn't affected."
+}

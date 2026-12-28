@@ -1,0 +1,65 @@
+{
+	"setup": "centrs",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.2s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 26.1s: staff use ISP 1, guests ISP 1; isp2 back 7.3s: staff use ISP 1, guests ISP 2; isp1 stopped 31.1s: staff use ISP 2, guests ISP 2; isp1 back 7.7s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-28T20:10:30.015Z",
+	"seconds": 447,
+	"timedOut": false,
+	"models": [
+		"claude-sonnet-5-6"
+	],
+	"tokens": {
+		"input": 18,
+		"cacheRead": 359899,
+		"cacheWrite": 63987,
+		"output": 13135
+	},
+	"requests": 8,
+	"calls": 7,
+	"uses": {
+		"ssh": 43
+	},
+	"rejected": 0,
+	"versions": {
+		"centrs": "0.1.10",
+		"routeros-skills": "2edf0cc087a04a84d33aac6667ecb974ed55f4a8"
+	},
+	"finalMessage": "edge now does all five things: staff uses ISP 1, guests use ISP 2, and each network moves to the other ISP when its own fails, then moves back.\n\n**Changes on edge**\n- **Routing tables and rules:** staff and guests each have their own table, with their own ISP first and the other as backup. Traffic to the two local networks is looked up in `main` first.\n- **Failure detection:** edge pings two internet addresses through each ISP (203.0.113.20 and .21 through ISP 1, .30 and .31 through ISP 2). This catches an ISP that is broken while its cable link stays up.\n- **Replies from edge:** traffic sent from 192.0.2.2 or 198.51.100.2 always leaves through the matching ISP.\n- **NAT:** I added masquerade on ether3. The firewall filter rules and interface lists are unchanged.\n- **edge's own traffic:** the old single default route is replaced, so edge itself also fails over.\n\n**Test results**\n\nI simulated each outage by temporarily dropping everything arriving on that ISP's port on edge, since I couldn't change the ISP routers. Those test rules are removed.\n\n| Test | Result |\n|---|---|\n| ISP 1 down | staff moved to ISP 2 in about 23 s; guests lost no pings |\n| ISP 2 down | guests moved to ISP 1 in about 24 s; staff lost no pings |\n| ISP restored | the affected network was back on its own ISP in about 9 s, losing one ping |\n| Both down | staff and guests still reached edge and each other |\n| Both up again | internet pings and the web page worked from staff and guests, and each ISP could ping edge's address on its side |\n| Firewall | web connections from each ISP to edge were blocked |\n\nI couldn't test ISP connections into the staff and guest networks without adding routes on the ISP routers. The rules that block them are unchanged.\n\n**Things to know**\n- **Open connections drop on a switch.** Downloads or calls in progress have to reconnect, because the public address changes.\n- **Test addresses:** if both of an ISP's two addresses stop answering pings, edge treats that ISP as down even if it otherwise works. edge's own traffic to those four addresses also always uses the matching ISP; staff and guest traffic is not affected by this."
+}

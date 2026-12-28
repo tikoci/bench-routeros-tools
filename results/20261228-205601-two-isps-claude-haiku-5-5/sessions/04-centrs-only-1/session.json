@@ -1,0 +1,65 @@
+{
+	"setup": "centrs-only",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.2s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 32.7s: staff use ISP 1, guests ISP 1; isp2 back 7.3s: staff use ISP 1, guests ISP 2; isp1 stopped 30s: staff use ISP 2, guests ISP 2; isp1 back 8.6s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-28T21:22:00.132Z",
+	"seconds": 201,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 20,
+		"cacheRead": 458037,
+		"cacheWrite": 63276,
+		"output": 27802
+	},
+	"requests": 10,
+	"calls": 9,
+	"uses": {
+		"centrs": 78
+	},
+	"rejected": 0,
+	"versions": {
+		"centrs": "0.1.10",
+		"routeros-skills": "2edf0cc087a04a84d33aac6667ecb974ed55f4a8"
+	},
+	"finalMessage": "Edge is configured for both networks, and each check I could run passed. I could not test the failover timing, so requirement 2 is unverified.\n\n**What I changed on edge** (all live, nothing saved or exported):\n\n- **Interface list:** `WAN` with ether2 and ether3.\n- **Routing tables:** `isp1` and `isp2`.\n- **Default routes, `check-gateway=ping` on each:**\n  - `isp1`: via 192.0.2.1 at distance 1, backup via 198.51.100.1 at distance 2.\n  - `isp2`: via 198.51.100.1 at distance 1, backup via 192.0.2.1 at distance 2.\n- **Routing rules, in order:**\n  1. `dst 192.168.0.0/16` → main, so LAN-to-LAN and LAN-to-edge traffic stays local.\n  2. `src 192.168.10.0/24` → isp1 (staff).\n  3. `src 192.168.20.0/24` → isp2 (guests).\n  4. `src 192.0.2.2/32` → isp1, so ping replies leave through the ISP they came in on.\n  5. `src 198.51.100.2/32` → isp2.\n- **NAT:** one `srcnat` masquerade for `in-interface-list=LAN` out `WAN`. I left the old \"ISP 1\" masquerade in place; it's harmless.\n\n**Firewall:** I did not change any filter rules. The existing ones already satisfy requirement 5: input and forward both drop new connections from non-LAN interfaces, and ICMP is accepted everywhere.\n\n**Verified:**\n- From isp1, pings to 192.0.2.2 with source 203.0.113.10 got replies, and so did isp2 to 198.51.100.2.\n- Both backup routes are inactive while the primaries are up.\n- Staff and guest pings to 203.0.113.10 succeeded. The NAT counters show staff leaving through ether2 and guests through ether3.\n- Staff reached guest (192.168.20.10) and edge's LAN address (192.168.10.1).\n\n**Not verified:**\n- **Failover timing (requirement 2).** I can't take an ISP down from here, and the probe I tried was never active, so it measured nothing. `check-gateway=ping` should detect a dead gateway, but I don't know its detection time, so the 45 s bound is unconfirmed. It also only works if the ISP stops answering pings to its gateway address. If an ISP keeps its gateway answering while its upstream is dead, no route-level check can see it with the menus I'm allowed to edit.\n- **Failover itself.** Not exercised, for the same reason.\n\nThe probe table and route I added for the timing test were removed; `/routing/table` now lists only main, isp1 and isp2."
+}

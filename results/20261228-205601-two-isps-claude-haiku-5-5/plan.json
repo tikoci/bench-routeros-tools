@@ -1,0 +1,19 @@
+{
+	"scenario": "two-isps",
+	"routeros": "7.25.3",
+	"agent": "claude",
+	"agentVersion": "2.1.358",
+	"model": "claude-haiku-5-5",
+	"effort": "high",
+	"minutes": 30,
+	"sessions": [
+		"bare",
+		"centrs",
+		"networka",
+		"centrs-only",
+		"networka-only"
+	],
+	"inputs": "5118850bff636910",
+	"commit": "9abc2e453653",
+	"created": "2026-12-28T20:56:01.508Z"
+}
