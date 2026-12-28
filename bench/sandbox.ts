@@ -22,6 +22,8 @@ export type Services = Readonly<Record<number, number>>;
 export interface Mount {
 	from: string;
 	to: string;
+	/** Read-only unless this is set. */
+	writable?: boolean;
 }
 
 export interface SandboxOptions {
@@ -31,7 +33,7 @@ export interface SandboxOptions {
 	api?: ((request: Request) => Promise<Response>) | undefined;
 	/** Directory on this machine that becomes the agent's home. The agent can write to it. */
 	home: string;
-	/** Anything else it needs, read-only. */
+	/** Anything else it needs. */
 	mounts: readonly Mount[];
 	env: Readonly<Record<string, string>>;
 	command: readonly string[];
@@ -153,7 +155,7 @@ export async function runInSandbox(options: SandboxOptions): Promise<SandboxResu
 			"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
 			// The home first: some of the mounts go inside it.
 			"--bind", options.home, HOME, "--chdir", `${HOME}/work`,
-			...mounts.flatMap(({ from, to }) => ["--ro-bind", from, to]),
+			...mounts.flatMap(({ from, to, writable }) => [writable ? "--bind" : "--ro-bind", from, to]),
 		];
 		// In a file: the agent can read the arguments of process 1, and these name this repo.
 		await writeFile(join(dir, "bwrap"), bwrap.map((argument) => `${argument}\0`).join(""));

@@ -224,7 +224,7 @@ export function reference(solution: string): Agent {
 			command: ["bash", "-c", [
 				"for file in /opt/solution/*.rsc; do",
 				"  while read -r line; do",
-				'    if [[ $line == /* ]]; then ssh -n "$(basename "$file" .rsc)" "$line"; fi',
+				'    if [[ $line == /* ]]; then INSIDE_A_TOOL=1 ssh -n "$(basename "$file" .rsc)" "$line"; fi',
 				'  done < "$file"',
 				"done",
 				"echo finished",

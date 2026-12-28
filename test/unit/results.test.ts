@@ -10,7 +10,7 @@ afterAll(() => rm(dir, { recursive: true }));
 
 const plan: Plan = { scenario: "s", routeros: "7.25.3", agent: "claude", agentVersion: "1.0.0", model: "m", effort: "high", minutes: 30, sessions: ["a", "b", "b", "a"], inputs: "", commit: "", created: "" };
 const session = (change: Partial<Session>): Session => ({
-	setup: "a", outcome: "graded", pass: true, checks: [], started: "", seconds: 60, timedOut: false, models: [], calls: 4, toolCalls: 1,
+	setup: "a", outcome: "graded", pass: true, checks: [], started: "", seconds: 60, timedOut: false, models: [], calls: 4, uses: {},
 	rejected: 0, requests: 1, versions: {}, finalMessage: "", ...change,
 });
 
