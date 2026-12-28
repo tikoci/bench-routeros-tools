@@ -90,13 +90,15 @@ const INSIDE = "INSIDE_A_TOOL";
 
 /**
  * Lines for the start of a command's script: they note its name in USES, unless another
- * counted command started it or it was only asked for help.
+ * counted command started it or it was only asked for help. A failure to note it changes
+ * nothing for the caller.
  */
 const counted = (name: string): string[] => [
-	`skip="$${INSIDE}"`,
-	// One argument at a time: a command for a router may hold the same text.
-	'for arg in "$@"; do case "$arg" in --help|-h) skip=1 ;; esac; done',
-	`[ -n "$skip" ] || echo ${name} >> ${USES}`,
+	`skip="\${${INSIDE}-}"`,
+	// Only as the first or last argument. Elsewhere it may be data, or a command for a router.
+	'last=; for last in "$@"; do :; done',
+	`for arg in "\${1-}" "$last"; do case "$arg" in --help|-h) skip=1 ;; esac; done`,
+	`[ -n "$skip" ] || { echo ${name} >> ${USES}; } 2>/dev/null || :`,
 	`export ${INSIDE}=1`,
 ];
 
@@ -109,17 +111,18 @@ export async function command(bin: string, name: string, line: string): Promise<
  * Put a counted script in place of each of the system's own ways to reach a router. If
  * `strict`, only a tool can still run them.
  */
-export async function countBase(dir: string, strict: boolean): Promise<Mount[]> {
+export async function countBase(dir: string, strict: boolean, system = "/usr/bin"): Promise<Mount[]> {
 	const mounts: Mount[] = [];
 	for (const name of SYSTEM) {
-		const path = `/usr/bin/${name}`;
-		if (!existsSync(path)) continue;
+		if (!existsSync(join(system, name))) continue;
+		// Some systems have a link here, such as wget to wget2, and nothing can be mounted on a link.
+		const path = await realpath(join(system, name));
 		await script(join(dir, name), [
-			...(strict ? [`[ -n "$${INSIDE}" ] || { echo "${name}: command not found" >&2; exit 127; }`] : counted(name)),
+			...(strict ? [`[ -n "\${${INSIDE}-}" ] || { echo "${name}: command not found" >&2; exit 127; }`] : counted(name)),
 			`exec /opt/system/${name} "$@"`,
 		]);
 		// The real one first: the second mount hides it at its own path.
-		mounts.push({ from: await realpath(path), to: `/opt/system/${name}` }, { from: join(dir, name), to: path });
+		mounts.push({ from: path, to: `/opt/system/${name}` }, { from: join(dir, name), to: path });
 	}
 	return mounts;
 }
@@ -168,7 +171,7 @@ export function prompt(task: string, routers: readonly string[], setup: Setup, o
 		"",
 		`You are on a Linux workstation without web access. It reaches ${routers.join(", ")} by name, on their management ports.`,
 		...(options.strict ? [] : [`\`ssh ${first} '<RouterOS command>'\` and \`curl -n http://${first}/rest/...\` log in by themselves.`]),
-		...(setup.tool ? [`${setup.prompt} ${options.strict ? "ssh and curl aren't installed." : `Prefer ${setup.tool} to ssh and curl.`}`] : []),
+		...(setup.tool ? [`${setup.prompt} ${options.strict ? `Reach the routers only with ${setup.tool}: ssh and curl aren't installed.` : `Prefer ${setup.tool} to ssh and curl.`}`] : []),
 		"",
 		`Nobody can answer questions. You have ${options.minutes} minutes. The routers are checked as soon as you finish.`,
 		"",
