@@ -24,7 +24,8 @@ const USAGE = `Usage: bun run bench <command>
       --agent <name>    ${Object.keys(AGENTS).join(", ")}, or reference: the solution, which costs nothing (default claude)
       --model <name>    default: ${Object.entries(AGENTS).map(([name, a]) => `${a.defaultModel} for ${name}`).join(", ")}
       --effort <level>  default: high
-      --setups <a,b>    default: ${setupNames().join(",")}
+      --setups <a,b>    default: ${setupNames().join(",")}. Add -only for a tool without ssh and curl
+                        next to it, such as centrs-only
       --rounds <n>      sessions per setup (default 1)
       --minutes <n>     time limit of a session (default 30)
       --sessions <n>    the most sessions to allow (default ${MAX_SESSIONS})

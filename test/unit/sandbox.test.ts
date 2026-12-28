@@ -4,6 +4,7 @@ import { type AddressInfo, connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Bridge, runInSandbox, type SandboxOptions } from "../../bench/sandbox.ts";
+import { sandboxTest } from "./sandbox-test.ts";
 
 const home = await mkdtemp(join(tmpdir(), "bench-test-"));
 const router = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => new Response(request.url.endsWith("/big") ? "x".repeat(5_000_000) : "a router\n") });
@@ -20,10 +21,6 @@ async function sandboxed(command: string, change: Partial<SandboxOptions> = {}) 
 	});
 	return { ...result, output };
 }
-
-// CI must run these. Elsewhere the tools or the permission may be missing.
-const works = process.platform === "linux" && Bun.which("bwrap") !== null && Bun.spawnSync(["unshare", "--user", "--map-root-user", "--net", "true"]).success;
-const sandboxTest = test.skipIf(!works && !process.env.CI);
 
 sandboxTest("an agent reaches its routers and its model by name, and nothing else", async () => {
 	const { output } = await sandboxed(`

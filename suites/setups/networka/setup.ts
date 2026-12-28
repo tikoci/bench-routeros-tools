@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { installed, must, type Setup, script } from "../../../bench/setups.ts";
+import { command, installed, must, type Setup } from "../../../bench/setups.ts";
 
 const NETWORKA = "0.10.0";
 /** Its dependencies as they were on this day. */
@@ -8,9 +8,9 @@ const AS_OF = "2026-12-27";
 
 /** Networka (`nw`) as its own `config init` sets it up. It publishes no skills for its users. */
 const setup: Setup = {
-	prompt: "Networka (`nw`) is installed too, with these routers in its inventory. Prefer it to ssh and curl.",
+	tool: "nw",
+	prompt: "Networka (`nw`) is installed, with these routers in its inventory.",
 	smoke: "for r in $ROUTERS; do nw run $r ':put [/system/identity/get name]'; done",
-	uses: /\bnw\b/,
 
 	async prepare({ home, bin, logins }) {
 		const networka = await installed(`networka-${NETWORKA}`, async (dir) => {
@@ -19,7 +19,7 @@ const setup: Setup = {
 			await must(["uv", "pip", "install", "--quiet", "--python", join(dir, "venv", "bin", "python"), "--exclude-newer", AS_OF, `networka==${NETWORKA}`]);
 		});
 		// The installed `nw` names the directory it was installed in, which isn't in the sandbox.
-		await script(join(bin, "nw"), [`exec /opt/networka/venv/bin/python -c 'import sys; from network_toolkit.cli import app; sys.argv[0] = "nw"; sys.exit(app())' "$@"`]);
+		await command(bin, "nw", `exec /opt/networka/venv/bin/python -c 'import sys; from network_toolkit.cli import app; sys.argv[0] = "nw"; sys.exit(app())' "$@"`);
 
 		const config = join(home, ".config", "networka");
 		await mkdir(config, { recursive: true });

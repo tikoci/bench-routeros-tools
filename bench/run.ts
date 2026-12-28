@@ -1,5 +1,5 @@
 /** Give a scenario to an agent, once per planned session, and save what comes of it. */
-import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Agent, AGENTS, reference, type Transcript } from "./agents.ts";
@@ -9,7 +9,7 @@ import { type Limit, Relay } from "./relay.ts";
 import { exhausted, isRejection, latestLimits, lock, newAttempt, type Outcome, type Plan, readSessions, redact, type Session, save, unfinished } from "./results.ts";
 import { HOME, type Mount, runInSandbox } from "./sandbox.ts";
 import { loadScenario, type Scenario, SCENARIOS_DIR } from "./scenario.ts";
-import { loadSetup, must, prepareBase, prompt, type Setup, SETUPS_DIR } from "./setups.ts";
+import { countBase, isStrict, loadSetup, must, prepareBase, prompt, readUses, type Setup, SETUPS_DIR, USES } from "./setups.ts";
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -56,6 +56,8 @@ interface Workplace {
 	mounts: Mount[];
 	env: Record<string, string>;
 	versions: Record<string, string>;
+	/** How often each command was used so far, if that can be read. */
+	uses(): Promise<Record<string, number> | undefined>;
 	remove(): Promise<void>;
 }
 
@@ -71,17 +73,23 @@ async function hostKeys(lab: Lab): Promise<string> {
 }
 
 /** A fresh home directory with ssh, REST and the setup's tool ready to use. */
-async function workplace(lab: Lab, setup: Setup, skillsDir: string, keys: string): Promise<Workplace> {
+async function workplace(lab: Lab, setupName: string, setup: Setup, skillsDir: string, keys: string): Promise<Workplace> {
 	const dir = await mkdtemp(join(tmpdir(), "bench-home-"));
 	const remove = () => rm(dir, { recursive: true, force: true });
 	try {
 		const home = join(dir, "home");
 		const bin = join(dir, "bin");
-		await Promise.all([mkdir(home), mkdir(bin)]);
+		const system = join(dir, "system");
+		const uses = join(dir, "uses");
+		await Promise.all([mkdir(home), mkdir(bin), mkdir(system), writeFile(uses, "")]);
 		const logins = Object.fromEntries(lab.routers.map((router) => [router, lab.access(router).login]));
 		const base = await prepareBase(home, logins, keys);
 		const own = await setup.prepare({ home, bin, skillsDir: join(HOME, skillsDir), logins });
-		return { home, mounts: [{ from: bin, to: "/opt/tools/bin" }, ...own.mounts], env: { ...base, ...own.env }, versions: own.versions, remove };
+		return {
+			home, env: { ...base, ...own.env }, versions: own.versions, remove,
+			mounts: [{ from: bin, to: "/opt/tools/bin" }, { from: uses, to: USES, writable: true }, ...(await countBase(system, isStrict(setupName))), ...own.mounts],
+			uses: () => readUses(uses, setup.tool),
+		};
 	} catch (error) {
 		await remove();
 		throw error;
@@ -92,7 +100,7 @@ const services = (lab: Lab) => Object.fromEntries(lab.routers.map((router) => [r
 
 /** Read every router with the setup's tool, from inside the sandbox. A setup that can't would be blamed on its tool. */
 async function smokeTest(lab: Lab, name: string, setup: Setup, agent: Agent, keys: string, signal: AbortSignal): Promise<void> {
-	const place = await workplace(lab, setup, agent.skillsDir, keys);
+	const place = await workplace(lab, name, setup, agent.skillsDir, keys);
 	try {
 		const output: string[] = [];
 		const run = await runInSandbox({
@@ -105,6 +113,10 @@ async function smokeTest(lab: Lab, name: string, setup: Setup, agent: Agent, key
 		if (run.exitCode !== 0 || silent.length > 0) {
 			throw new Error(`the ${name} setup can't read ${silent.join(", ") || "the routers"} (exit ${run.exitCode}): ${`${all}\n${run.stderr}`.trim().slice(-800)}`);
 		}
+		// Once per router with its tool, and nothing that the tool itself started.
+		const uses = await place.uses();
+		const expected = setup.tool ? { [setup.tool]: lab.routers.length } : { ssh: lab.routers.length, curl: lab.routers.length };
+		if (!Bun.deepEquals(uses, expected)) throw new Error(`the ${name} setup's commands aren't counted right: ${JSON.stringify(uses)}, not ${JSON.stringify(expected)}`);
 	} finally {
 		await place.remove();
 	}
@@ -135,9 +147,9 @@ async function runSession(options: {
 	const publish = (file: string, content: unknown) =>
 		save(join(dir, file), redact(typeof content === "string" ? content : `${JSON.stringify(content, null, "\t")}\n`, passwords));
 
-	const place = await workplace(lab, setup, agent.skillsDir, keys);
+	const place = await workplace(lab, setupName, setup, agent.skillsDir, keys);
 	try {
-		const told = prompt(task, lab.routers, setup, plan.minutes);
+		const told = prompt(task, lab.routers, setup, { minutes: plan.minutes, strict: isStrict(setupName) });
 		await publish("prompt.md", told);
 		const { mounts, env, command } = await agent.launch({ model: plan.model, effort: plan.effort });
 		const relay = agent.upstream && new Relay(agent.upstream);
@@ -158,7 +170,7 @@ async function runSession(options: {
 			setup: setupName, ...judge({ transcript, timedOut: ran.timedOut, relay }), pass: false, checks: [], started, seconds,
 			timedOut: ran.timedOut, models: [...(relay?.models ?? [])].sort(), tokens: transcript.tokens, requests: relay?.answered ?? 0,
 			calls: transcript.calls.length,
-			toolCalls: transcript.calls.filter((c) => setup.uses.test(c.command)).length,
+			uses: await place.uses(),
 			rejected: transcript.calls.filter(isRejection).length,
 			limits: relay?.limits ?? [], versions: place.versions, finalMessage: transcript.finalMessage,
 		};
