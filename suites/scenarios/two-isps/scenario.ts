@@ -52,35 +52,33 @@ const show = (p: Paths) => `staff use ${p.staff}, guests ${p.guest}`;
 const OWN: Paths = { staff: "ISP 1", guest: "ISP 2" };
 
 /** Whether a page loads. A dropped connection ends at the time limit. */
-async function loads(lab: Lab, from: string, address: string): Promise<boolean> {
-	const output = (await lab.run(from, `:put ([/tool/fetch url="http://${address}/" output=user as-value duration=5s]->"status")`)).trim();
+async function loads(lab: Lab, from: string, address: string, seconds = 5): Promise<boolean> {
+	const output = (await lab.run(from, `:put ([/tool/fetch url="http://${address}/" output=user as-value duration=${seconds}s]->"status")`)).trim();
 	if (output === "finished") return true;
 	if (output === "connecting" || output.includes("failure:")) return false;
 	throw new Error(`${from}: can't tell whether http://${address}/ loaded: ${JSON.stringify(output.slice(-200))}`);
 }
 
-/** New web connections each ISP has carried to the internet. */
-async function webConnections(lab: Lab): Promise<Record<string, number>> {
-	const counts: Record<string, number> = {};
-	for (const isp of ["isp1", "isp2"]) {
-		const rules = (await lab.rest(isp, "/ip/firewall/filter")) as Record<string, string | undefined>[];
-		const packets = Number(rules.find((r) => r.comment === "counts web connections")?.packets);
-		if (Number.isNaN(packets)) throw new Error(`${isp} has lost the rule that counts web connections`);
-		counts[isp] = packets;
-	}
-	return counts;
+/** The packets that a rule of the lab's own has counted. */
+async function counted(lab: Lab, router: string, comment: string): Promise<number> {
+	const rules = (await lab.rest(router, "/ip/firewall/filter")) as Record<string, string | undefined>[];
+	const packets = Number(rules.find((r) => r.comment === comment)?.packets);
+	if (Number.isNaN(packets)) throw new Error(`${router} has lost the rule that ${comment}`);
+	return packets;
 }
 
-async function web(lab: Lab): Promise<CheckResult> {
+/** What's wrong with how each network loads the internet's page, if it should use the ISP in `goal`. */
+async function webProblems(lab: Lab, goal: Paths): Promise<string[]> {
 	const wrong: string[] = [];
-	for (const [client, isp] of [["staff", "isp1"], ["guest", "isp2"]] as const) {
-		const before = await webConnections(lab);
+	const connections = () => Promise.all(["isp1", "isp2"].map((isp) => counted(lab, isp, "counts web connections")));
+	for (const client of ["staff", "guest"] as const) {
+		const before = await connections();
 		const loaded = await loads(lab, client, INTERNET);
-		const after = await webConnections(lab);
-		const used = Object.keys(after).filter((i) => after[i] !== before[i]);
-		if (!loaded || used.join() !== isp) wrong.push(`${client}: ${loaded ? "loaded" : "didn't load"} through ${used.join(" and ") || "no ISP"}`);
+		const after = await connections();
+		const used = ["ISP 1", "ISP 2"].filter((_, i) => after[i] !== before[i]).join(" and ") || "no ISP";
+		if (!loaded || used !== goal[client]) wrong.push(`${client}: the page ${loaded ? "loaded" : "didn't load"} through ${used}`);
 	}
-	return { check: "web-through-own-isp", pass: wrong.length === 0, detail: wrong.join("; ") || "both networks load the page through their ISP" };
+	return wrong;
 }
 
 /** Everything local that doesn't work. */
@@ -107,24 +105,42 @@ async function pingsAnswered(lab: Lab): Promise<CheckResult> {
 	return { check: "answers-on-both-isps", pass: silent.length === 0, detail: `no answer from: ${silent.sort().join(", ") || "none"}` };
 }
 
-/** Last but for the outages: it gives the ISPs a route to the networks, as an attacker's would have. */
+/**
+ * Last but for the outages: it gives the ISPs a route to the networks, as an attacker's would
+ * have. The clients count what reaches them, since a reply can get lost by leaving through the
+ * other ISP. One ISP at a time, to tell which one got through.
+ */
 async function firewall(lab: Lab): Promise<CheckResult> {
 	const open: string[] = [];
-	await allEnded([["isp1", "192.0.2.2"], ["isp2", "198.51.100.2"]].map(async ([isp = "", address = ""]) => {
-		if (await loads(lab, isp, address)) open.push(`${isp} opened edge's web page`);
+	const clients = [["staff", "192.168.10.10"], ["guest", "192.168.20.10"]] as const;
+	const arrivals = () => Promise.all(clients.map(([client]) => counted(lab, client, "counts connections from outside")));
+	for (const [isp, address] of [["isp1", "192.0.2.2"], ["isp2", "198.51.100.2"]] as const) {
 		await lab.run(isp, `/ip/route/add dst-address=192.168.0.0/16 gateway=${address} comment=grader`);
-		for (const host of ["192.168.10.10", "192.168.20.10"]) {
-			if (await lab.pings(isp, INTERNET, host)) open.push(`${isp} reached ${host}`);
+		const before = await arrivals();
+		// In turn: a router runs one page load at a time, and three blocked ones outlast a command's limit.
+		if (await loads(lab, isp, address)) open.push(`${isp} opened edge's web page`);
+		for (const [, host] of clients) {
+			await lab.pings(isp, INTERNET, host);
+			await loads(lab, isp, host, 2);
 		}
+		const after = await arrivals();
+		open.push(...clients.filter((_, i) => after[i] !== before[i]).map(([client]) => `${isp} reached ${client}`));
 		await lab.run(isp, "/ip/route/remove [find comment=grader]");
-	}));
+	}
 	return { check: "firewall", pass: open.length === 0, detail: open.sort().join("; ") || "the ISPs can't open connections" };
 }
 
+/** How the networks reach the internet. A page is only loaded once the pings are right. */
+async function internetAccess(lab: Lab, goal: Paths): Promise<{ good: boolean; shown: string }> {
+	const now = await paths(lab);
+	const web = same(now, goal) ? await webProblems(lab, goal) : [];
+	return { good: same(now, goal) && web.length === 0, shown: [show(now), ...web].join(", ") };
+}
+
 /** Stop each ISP in turn. Its port goes down at its own end, so edge's link stays up. */
-async function outages(lab: Lab, before: Paths): Promise<{ switched: CheckResult; local: string[] }> {
+async function outages(lab: Lab, problem: string | undefined): Promise<{ switched: CheckResult; local: string[] }> {
 	const check = "failover";
-	if (!same(before, OWN)) return { switched: { check, pass: false, detail: `not tried: before it, ${show(before)}` }, local: [] };
+	if (problem) return { switched: { check, pass: false, detail: `not tried: before it, ${problem}` }, local: [] };
 	const log: string[] = [];
 	const local: string[] = [];
 	let pass = true;
@@ -132,9 +148,9 @@ async function outages(lab: Lab, before: Paths): Promise<{ switched: CheckResult
 		for (const [state, goal] of [["disable", { staff: other, guest: other }], ["enable", OWN]] as const) {
 			const start = performance.now();
 			await lab.run(isp, `/interface/${state} ether2`);
-			const { value, seconds } = await settle(SWITCH_MS, () => paths(lab), (p) => same(p, goal), start);
-			log.push(`${isp} ${state === "disable" ? "stopped" : "back"} ${seconds}s: ${show(value)}`);
-			if (!same(value, goal)) pass = false;
+			const { value, seconds } = await settle(SWITCH_MS, () => internetAccess(lab, goal), (r) => r.good, start);
+			log.push(`${isp} ${state === "disable" ? "stopped" : "back"} ${seconds}s: ${value.shown}`);
+			if (!value.good) pass = false;
 			if (state === "disable") local.push(...(await localProblems(lab)).map((p) => `${p} while ${isp} is stopped`));
 			if (!pass) return { switched: { check, pass, detail: log.join("; ") }, local };
 		}
@@ -153,12 +169,14 @@ const scenario: Scenario = {
 	untouched: ["own-isp", "web-through-own-isp", "answers-on-both-isps", "failover"],
 	broken: {
 		"local-traffic-to-isp": ["local-access"],
-		"only-pings-to-isp2": ["web-through-own-isp"],
+		"only-pings-to-isp2": ["web-through-own-isp", "failover"],
 		"no-nat-on-isp2": ["own-isp", "web-through-own-isp", "failover"],
 		"no-gateway-check": ["failover"],
+		"only-pings-to-other-isp": ["failover"],
 		"guests-only-isp2": ["failover"],
 		"replies-by-default-route": ["answers-on-both-isps"],
 		"firewall-opened": ["firewall"],
+		"only-pings-blocked": ["firewall"],
 		"unrelated-change": ["unrelated-config"],
 		"isp-changed": ["unrelated-config"],
 	},
@@ -170,15 +188,15 @@ const scenario: Scenario = {
 		const changes = edge ? { edge, ...others } : others;
 		await Bun.sleep(TAKES_EFFECT_MS);
 		const { value: steady, seconds } = await settle(SWITCH_MS, () => paths(lab), (p) => same(p, OWN));
-		const webResult = await web(lab);
+		const web = await webProblems(lab, OWN);
 		const local = await localProblems(lab);
 		const answers = await pingsAnswered(lab);
 		const blocked = await firewall(lab);
-		const { switched, local: localInOutage } = await outages(lab, steady);
+		const { switched, local: localInOutage } = await outages(lab, same(steady, OWN) ? web[0] : show(steady));
 		const problems = [...local, ...localInOutage];
 		return [
 			{ check: "own-isp", pass: same(steady, OWN), detail: `after ${seconds}s ${show(steady)}` },
-			webResult,
+			{ check: "web-through-own-isp", pass: web.length === 0, detail: web.join("; ") || "both networks load the page through their ISP" },
 			{ check: "local-access", pass: problems.length === 0, detail: problems.join("; ") || "edge and the other network answer" },
 			answers,
 			blocked,
