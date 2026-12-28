@@ -107,8 +107,42 @@ which Git ignores. The grade is one of:
 
 ## Results
 
-Claude Code at high effort on `ospf-failover`, RouterOS 7.25.3, two sessions per setup. The
-numbers are medians:
+All with Claude Code at high effort on RouterOS 7.25.3. So far every session has passed, and
+one or two sessions per setup are too few to rank the setups by time or tokens.
+
+### two-isps
+
+One session per setup. In the `-only` setups the agent has no working `ssh` or `curl`:
+
+| Model | Setup | Passed | Time | Commands | Input tokens | Logins refused |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Sonnet 5.6](results/20261228-200033-two-isps-claude-sonnet-5-6/) | bare | 1 of 1 | 6:40 | 7 | 248k | |
+| | centrs | 1 of 1 | 7:27 | 7 | 424k | |
+| | networka | 1 of 1 | 9:34 | 11 | 401k | yes |
+| | centrs-only | 1 of 1 | 10:42 | 11 | 656k | |
+| | networka-only | 1 of 1 | 10:51 | 18 | 586k | yes |
+| [Haiku 5.5](results/20261228-205601-two-isps-claude-haiku-5-5/) | bare | 1 of 1 | 7:50 | 15 | 758k | yes |
+| | centrs | 1 of 1 | 4:22 | 10 | 754k | |
+| | networka | 1 of 1 | 6:52 | 10 | 538k | yes |
+| | centrs-only | 1 of 1 | 3:21 | 9 | 521k | |
+| | networka-only | 1 of 1 | 11:43 | 18 | 839k | yes |
+
+Two faults of the benchmark limit what this shows:
+
+- **The lab refused correct logins in five sessions.** It sets `password-authentication=yes`
+  in `/ip/ssh`. RouterOS 7.25.3 then refuses SSH logins for a while after about 10 in quick
+  succession, even with a valid key. That slowed the setups that use SSH, Networka included,
+  through no fault of theirs. centrs mostly uses REST, which isn't limited. Don't compare the
+  times of these setups.
+- **The grader misses a real difference between the models.** Every Sonnet answer checks
+  hosts beyond each ISP, so it also notices an ISP that fails further away. Every Haiku
+  answer only checks the ISP's own router. The grader's outage silences that router as well,
+  so both pass.
+
+### ospf-failover
+
+Two sessions per setup. The numbers are medians. Three Haiku sessions, one in each setup, had
+refused logins too:
 
 | Model | Setup | Passed | Time | Commands | Input tokens |
 | --- | --- | --- | --- | --- | --- |
@@ -119,12 +153,10 @@ numbers are medians:
 | | centrs | 2 of 2 | 2:43 | 15.5 | 831k |
 | | networka | 2 of 2 | 5:15 | 20 | 607k |
 
-Every session passed, so this scenario is too easy to show whether a tool helps an agent
-succeed. Two sessions per setup are too few to rank the setups by time or tokens.
-
 ## What comes next
 
-1. **A comparison on `two-isps`**, which is harder.
+1. **`two-isps` again**, with logins that the lab doesn't refuse and an ISP that fails
+   beyond its own router.
 2. **More scenarios**: VLANs, firewall and NAT, WireGuard, repairing a
    broken network, MLAG.
 3. **[rosetta](https://github.com/tikoci/rosetta)** as a setup, once it follows the new

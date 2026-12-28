@@ -1,0 +1,64 @@
+{
+	"setup": "networka-only",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.2s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 33.3s: staff use ISP 1, guests ISP 1; isp2 back 7.3s: staff use ISP 1, guests ISP 2; isp1 stopped 30.5s: staff use ISP 2, guests ISP 2; isp1 back 7.7s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-28T21:27:12.726Z",
+	"seconds": 703,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 38,
+		"cacheRead": 779978,
+		"cacheWrite": 59259,
+		"output": 37520
+	},
+	"requests": 19,
+	"calls": 18,
+	"uses": {
+		"nw": 77
+	},
+	"rejected": 0,
+	"versions": {
+		"networka": "0.10.0"
+	},
+	"finalMessage": "Edge is configured for the two-ISP setup, and I verified requirements 1, 3, and 4 live. I could not test failover (requirement 2), so that part is unverified.\n\n**What changed on edge**\n\n- **Routing tables:** `isp1` and `isp2` (fib). Each has its ISP's gateway as primary and the other as backup, both with `check-gateway=ping`. A cable whose link stays up is still detected when the ISP's gateway stops answering pings.\n- **Main table:** the ISP 1 default route now has `check-gateway=ping`, and an ISP 2 default route is added as backup (distance 2). This is only for edge's own traffic.\n- **Routing rules, in order:**\n  1. Staff and guest traffic to each other's subnet uses main, so it never leaves through an ISP.\n  2. Staff traffic uses `isp1`; guest traffic uses `isp2`.\n  3. Ping replies sourced from 192.0.2.2 use `isp1`; replies from 198.51.100.2 use `isp2`. This keeps each reply on the ISP the ping came in on.\n  4. Everything else uses main.\n- **NAT:** one masquerade rule for LAN sources out either ISP. I replaced the ether2-only rule, since failover can send either network out either port.\n- **Interface list:** `ISP` contains ether2 and ether3, used by the NAT rule.\n- **Firewall:** unchanged. The existing input and forward rules already block ISP-initiated connections except ICMP, and they still allow LAN traffic.\n\n**What I verified**\n\n- Requirement 1: the TTL that each ISP stamps on replies shows the path. Staff replies arrive with TTL 100 (ISP 1's stamp), and guest replies arrive with TTL 201 (ISP 2's stamp).\n- Requirement 3: a ping from isp1 (source 203.0.113.10) to 192.0.2.2 gets three replies, and a ping from isp2 to 198.51.100.2 gets three replies.\n- Requirement 4: staff and guest reach each other and edge's LAN addresses.\n\n**Not verified**\n\n- **Failover timing (requirement 2):** I could not test it. Disabling an ISP means changing the ISP routers, which the task said not to do. RouterOS's `check-gateway` probe interval is the only thing that determines the 45-second window, and I did not measure it.\n- **Limitation:** the health check pings only the ISP's gateway. If an ISP's gateway still answers but its upstream is dead, edge will not fail over. The allowed sections don't offer a stronger end-to-end check.\n- **Requirement 5:** the firewall is unchanged, but I did not test a blocked connection from an ISP directly.\n\n**Tooling note:** `nw` returned intermittent \"permission denied\" errors during the rule changes. I retried until each command succeeded, then cleared and re-added the routing rules so their order is correct. I checked the final state with a full export.\n\nI made no changes outside edge, and nothing is committed; the work directory is not a git repository."
+}

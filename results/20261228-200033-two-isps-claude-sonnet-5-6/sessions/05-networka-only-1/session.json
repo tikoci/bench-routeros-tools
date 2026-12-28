@@ -1,0 +1,64 @@
+{
+	"setup": "networka-only",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.2s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 25.5s: staff use ISP 1, guests ISP 1; isp2 back 5.4s: staff use ISP 1, guests ISP 2; isp1 stopped 28.9s: staff use ISP 2, guests ISP 2; isp1 back 6.3s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-28T20:43:34.587Z",
+	"seconds": 651,
+	"timedOut": false,
+	"models": [
+		"claude-sonnet-5-6"
+	],
+	"tokens": {
+		"input": 36,
+		"cacheRead": 541946,
+		"cacheWrite": 44509,
+		"output": 16531
+	},
+	"requests": 18,
+	"calls": 18,
+	"uses": {
+		"nw": 77
+	},
+	"rejected": 1,
+	"versions": {
+		"networka": "0.10.0"
+	},
+	"finalMessage": "edge is now set up for all five requirements: staff uses ISP 1, guest uses ISP 2, and each moves to the other ISP when its own stops working.\n\n**What I changed on edge**\n- **Routing:** staff and guest each have their own routing table, chosen by routing rules. Local traffic between the two networks bypasses these.\n- **Outage detection:** edge pings two internet hosts through each ISP (203.0.113.21 and .22 via ISP 1, .31 and .32 via ISP 2). This catches an ISP failing while its cable link stays up. One host not answering doesn't trigger a switch.\n- **Replies:** anything sent from an ISP address leaves through that same ISP.\n- **NAT:** I added masquerading for ISP 2.\n- **Firewall:** the filter rules are unchanged.\n\n**Test results**\n\n| Check | Result |\n| --- | --- |\n| Normal operation | Staff goes out ISP 1, guest ISP 2; both load the web page |\n| ISP 1 cut off | Staff switched to ISP 2 after about 32 seconds |\n| ISP 2 cut off | Guest switched to ISP 1 after about 31 seconds |\n| ISP restored | Each network was back on its own ISP within a few seconds |\n| Pings to edge's ISP addresses | Both answered with both ISPs working |\n| Staff and guest reaching edge and each other | Worked in normal operation; spot-checked from staff during both outages |\n| Web connection from each ISP to edge | Timed out, so still blocked |\n\nI simulated each outage with a temporary rule on edge that dropped everything arriving from that ISP, and removed it afterwards. I didn't test connections from the ISPs into the staff or guest networks; the existing forward rule that blocks them is unchanged.\n\n**Things to know**\n- **Switching time:** expect roughly 30 seconds of lost traffic when an ISP fails. Open connections such as downloads or calls may need to reconnect, because their public address changes.\n- **Probe hosts:** if both hosts for one ISP stop answering, edge treats that ISP as down even if it works. On a real network, pick two reliable, independent hosts for each.\n- **edge's own traffic:** it prefers ISP 1 and fails over to ISP 2 in the same way.\n- **Login failures:** edge refused some of my SSH logins with \"permission denied\" while I was working. Later attempts succeeded, and I didn't find the cause."
+}

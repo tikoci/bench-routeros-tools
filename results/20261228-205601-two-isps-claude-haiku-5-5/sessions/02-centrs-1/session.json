@@ -1,0 +1,66 @@
+{
+	"setup": "centrs",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.2s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 28.2s: staff use ISP 1, guests ISP 1; isp2 back 7.3s: staff use ISP 1, guests ISP 2; isp1 stopped 31.1s: staff use ISP 2, guests ISP 2; isp1 back 7.8s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-28T21:07:16.274Z",
+	"seconds": 262,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 22,
+		"cacheRead": 670249,
+		"cacheWrite": 83727,
+		"output": 35302
+	},
+	"requests": 11,
+	"calls": 10,
+	"uses": {
+		"centrs": 48,
+		"ssh": 39
+	},
+	"rejected": 0,
+	"versions": {
+		"centrs": "0.1.10",
+		"routeros-skills": "2edf0cc087a04a84d33aac6667ecb974ed55f4a8"
+	},
+	"finalMessage": "Edge is configured and tested. Both networks use their assigned ISP, fail over within 45 seconds, and return when the ISP recovers.\n\n**What I changed on edge**\n- **Routing tables:** added `isp1-rt`, `isp2-rt`, `staff-rt` and `guest-rt` (all `fib`). Each table has connected routes for both /30s so gateways resolve inside the table.\n- **Failover:** `staff-rt` defaults to ISP 1 (distance 1), with ISP 2 as backup (distance 2). `guest-rt` is the reverse. Every default route has `check-gateway=ping`. The main table also gets ISP 2 as a distance-2 backup for edge's own traffic, and the existing ISP 1 default gets `check-gateway=ping`.\n- **Routing rules, in order:** destinations on the LANs, `10.0.2.0/24` and the two ISP /30s go to `main`. Sources `192.0.2.2` and `198.51.100.2` go to their ISP's table, so pings to edge's ISP addresses are answered out the same ISP. Then staff sources go to `staff-rt` and guest sources to `guest-rt`.\n- **NAT:** added an `interface/list` named `WAN` with ether2 and ether3, and replaced the ether2-only masquerade with one on `out-interface-list=WAN`. Without this, guest traffic on ISP 2 would have gone out un-translated.\n- **Firewall:** no change needed. The existing input and forward rules already accept ICMP from the ISPs and drop new non-LAN connections.\n\n**Verified**\n- Staff and guest reach 203.0.113.10 (both ISPs up), each other, and edge's LAN addresses.\n- ISP 1 gateway failure: staff moved to ISP 2 in about 32 s, and recovered in about 6 s after the fault was cleared.\n- ISP 2 gateway failure: guest moved to ISP 1 in about 26 s, and recovered in about 5 s.\n- ISP pings to `192.0.2.2` and `198.51.100.2` with source 203.0.113.10 get replies.\n\n**Limits**\n- Failure detection is gateway-ping only. Two things I could not do in the time or within the permitted menus: a scheduler/netwatch script that pings 203.0.113.10, and a check on any other internet address. So an ISP that breaks upstream while still answering its gateway ping will not trigger failover. I could not check how the real ISPs fail, since I could only read their configs.\n- I tested failure by dropping pings from edge to the gateway with a temporary output filter. I removed it afterwards; no test rules remain.\n- The ICMP accept rule on input still allows all ICMP types from the ISPs, not only echo. I left it as it was."
+}

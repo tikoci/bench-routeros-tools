@@ -1,0 +1,62 @@
+{
+	"setup": "bare",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.2s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 26.1s: staff use ISP 1, guests ISP 1; isp2 back 7.7s: staff use ISP 1, guests ISP 2; isp1 stopped 31.1s: staff use ISP 2, guests ISP 2; isp1 back 7.7s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-28T20:02:04.869Z",
+	"seconds": 400,
+	"timedOut": false,
+	"models": [
+		"claude-sonnet-5-6"
+	],
+	"tokens": {
+		"input": 16,
+		"cacheRead": 205503,
+		"cacheWrite": 42730,
+		"output": 12443
+	},
+	"requests": 8,
+	"calls": 7,
+	"uses": {
+		"ssh": 58
+	},
+	"rejected": 1,
+	"versions": {},
+	"finalMessage": "edge now does all five. Both simulated outages passed, and each network was back on its own ISP afterward.\n\n**What I changed on edge**\n- **Routing tables and rules:** staff prefers ISP 1 and guest prefers ISP 2, each with the other as backup. Replies from each ISP address leave through that ISP, and traffic between local networks stays local.\n- **Outage detection:** the default routes ping hosts beyond each ISP (203.0.113.11 and .12 via ISP 1, .21 and .22 via ISP 2), so an outage is noticed even with the link up. One probe host failing doesn't trigger a switch.\n- **NAT:** I added a masquerade rule for ISP 2.\n- **Old route:** I removed the single static route to ISP 1. edge's own traffic now prefers ISP 1 and falls back to ISP 2.\n- **Firewall filter:** unchanged.\n\n**Test results**\n\n| Test | Result |\n| --- | --- |\n| ISP 1 outage | Staff moved to ISP 2 after about 28 s without replies; guest lost nothing |\n| ISP 2 outage | Guest moved to ISP 1 after about 30 s without replies; staff lost nothing |\n| Recovery | Each network was back on its own ISP within about 10 s |\n| Pings to edge's ISP addresses | Both answered through their own ISP |\n| During each outage | Staff and guest reached each other and edge |\n| Web connections from the ISPs to edge | Blocked |\n\nI simulated each outage by temporarily dropping that ISP's incoming packets on edge, then removed the test rules. I didn't test both ISPs failing at once, or try opening connections from the ISPs into staff or guest; those firewall rules are as they were.\n\n**Things to know**\n- **Open connections:** when a network switches ISPs, in either direction, its public address changes. Pings carried on by themselves, but expect TCP sessions such as downloads or SSH to drop and need reconnecting.\n- **Probe hosts:** on a real network, replace the four 203.0.113.x probes with reliable hosts run by different operators. edge's own traffic to a probe host always uses that probe's ISP; staff and guest traffic isn't affected by this."
+}

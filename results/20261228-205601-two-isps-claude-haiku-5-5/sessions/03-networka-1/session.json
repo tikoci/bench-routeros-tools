@@ -1,0 +1,66 @@
+{
+	"setup": "networka",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.2s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 25s: staff use ISP 1, guests ISP 1; isp2 back 7.3s: staff use ISP 1, guests ISP 2; isp1 stopped 30.4s: staff use ISP 2, guests ISP 2; isp1 back 7.3s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-28T21:13:24.925Z",
+	"seconds": 412,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 22,
+		"cacheRead": 477565,
+		"cacheWrite": 60220,
+		"output": 43890
+	},
+	"requests": 11,
+	"calls": 10,
+	"uses": {
+		"ssh": 28,
+		"nw": 23,
+		"curl": 45
+	},
+	"rejected": 1,
+	"versions": {
+		"networka": "0.10.0"
+	},
+	"finalMessage": "Edge is configured for both networks. Staff traffic leaves through ISP 1 (ether2) and guest traffic through ISP 2 (ether3). I could not test the failover itself, because that would mean breaking an ISP, and I was not allowed to change the other devices.\n\n**What I changed on edge**\n\n- **WAN list:** `/interface list` has a new `WAN` list containing ether2 and ether3.\n- **Routing tables:** `to-isp1` and `to-isp2` are new FIB tables.\n- **Routes:**\n  - `to-isp1`: default via 192.0.2.1 at distance 1, backup via 198.51.100.1 at distance 2.\n  - `to-isp2`: default via 198.51.100.1 at distance 1, backup via 192.0.2.1 at distance 2.\n  - Every default route uses `check-gateway=ping`, so a silent ISP is detected even while its link stays up.\n  - The main table's default gets the same check, plus a backup via ISP 2.\n- **Routing rules, in order:**\n  1. Destinations 192.168.0.0/16, 192.0.2.0/30 and 198.51.100.0/30 use the main table, so LAN-to-LAN and edge-local traffic is unaffected.\n  2. Source 192.168.10.0/24 uses `to-isp1`.\n  3. Source 192.168.20.0/24 uses `to-isp2`.\n  4. Source 192.0.2.2 uses `to-isp1`, so replies to pings sent to ISP 1's address go back out ISP 1.\n  5. Source 198.51.100.2 uses `to-isp2`, the same for ISP 2.\n- **NAT:** the old ISP-1-only masquerade is replaced by one rule that masquerades 192.168.0.0/16 leaving any WAN interface. This lets a network that fails over still get NAT'd.\n- **`/ip settings`:** `allow-fast-path` is now `no`, so a cached route can't keep an established flow on the dead ISP after failover.\n- **Firewall:** no change was needed. The existing rules already accept ICMP and established traffic from the ISPs, drop other input from non-LAN interfaces, and drop new forwarded connections from non-LAN interfaces.\n\n**What I checked**\n\n- Staff and guest pings to 203.0.113.10 succeed, and interface byte counters show staff on ether2 and guests on ether3.\n- Staff↔guest and staff/guest→edge pings succeed.\n- isp1 pinging 192.0.2.2 and isp2 pinging 198.51.100.2 (both sourced from 203.0.113.10) succeed.\n\n**What I could not verify**\n\n- **Failover timing:** I could not measure how fast RouterOS's `check-gateway=ping` marks a route down. My probe route to an unreachable gateway never became active, so it showed nothing about detection time. The 45-second budget depends on that unmeasured value.\n- **Failure mode:** `check-gateway` only pings the ISP's gateway address. If an ISP still answers its gateway but stops forwarding, failover will not trigger. A script-based health check that pings 203.0.113.10 would cover that, but `/system script`, `/system scheduler` and `/tool netwatch` are outside the paths you allowed, so I did not add one.\n\n**Access problems**\n\n- SSH to edge and nw now fail with \"permission denied\", although they worked at the start. REST still works. I used REST for all edge changes and verification, and I did not look into the SSH failure further.\n- A few nw writes failed midway through the batch, leaving edge without a masquerade rule for a short time. I restored it and confirmed the final state over REST."
+}
