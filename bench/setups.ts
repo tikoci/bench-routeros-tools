@@ -83,6 +83,8 @@ export async function script(path: string, lines: readonly string[]): Promise<vo
 
 /** Where the commands below note their uses, inside the sandbox. */
 export const USES = "/run/uses";
+/** The system's own ways to reach a router. */
+const SYSTEM: readonly string[] = ["ssh", "curl", "wget"];
 /** Set for whatever a counted command starts, such as the ssh that Networka runs. */
 const INSIDE = "INSIDE_A_TOOL";
 
@@ -91,7 +93,10 @@ const INSIDE = "INSIDE_A_TOOL";
  * counted command started it or it was only asked for help.
  */
 const counted = (name: string): string[] => [
-	`case " $* " in *" --help "*|*" -h "*) ;; *) [ -n "$${INSIDE}" ] || echo ${name} >> ${USES} ;; esac`,
+	`skip="$${INSIDE}"`,
+	// One argument at a time: a command for a router may hold the same text.
+	'for arg in "$@"; do case "$arg" in --help|-h) skip=1 ;; esac; done',
+	`[ -n "$skip" ] || echo ${name} >> ${USES}`,
 	`export ${INSIDE}=1`,
 ];
 
@@ -106,7 +111,7 @@ export async function command(bin: string, name: string, line: string): Promise<
  */
 export async function countBase(dir: string, strict: boolean): Promise<Mount[]> {
 	const mounts: Mount[] = [];
-	for (const name of ["ssh", "curl", "wget"]) {
+	for (const name of SYSTEM) {
 		const path = `/usr/bin/${name}`;
 		if (!existsSync(path)) continue;
 		await script(join(dir, name), [
@@ -119,10 +124,22 @@ export async function countBase(dir: string, strict: boolean): Promise<Mount[]> 
 	return mounts;
 }
 
-/** How often each command was used, from what USES holds afterwards. */
-export function readUses(text: string): Record<string, number> {
+/**
+ * How often each command was used, from the file at `path` that was USES in the sandbox. The
+ * agent can write to it. So any other text is left out, and a file that can't be read gives
+ * undefined instead of ending the run. Uses that an agent makes up still count.
+ */
+export async function readUses(path: string, tool?: string): Promise<Record<string, number> | undefined> {
+	let text: string;
+	try {
+		text = await Bun.file(path).slice(0, 1_000_000).text();
+	} catch {
+		return undefined;
+	}
 	const uses: Record<string, number> = {};
-	for (const name of text.split("\n")) if (name !== "") uses[name] = (uses[name] ?? 0) + 1;
+	for (const name of text.split("\n")) {
+		if (name === tool || SYSTEM.includes(name)) uses[name] = (uses[name] ?? 0) + 1;
+	}
 	return uses;
 }
 

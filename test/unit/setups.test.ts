@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInSandbox } from "../../bench/sandbox.ts";
 import { command, countBase, installed, loadSetup, prompt, readUses, setupNames, USES } from "../../bench/setups.ts";
+import { sandboxTest } from "./sandbox-test.ts";
 
 test("every setup loads, and is told apart only by its own line", async () => {
 	expect(setupNames()).toEqual(["bare", "centrs", "networka"]);
@@ -38,7 +39,7 @@ test("a strict setup is the same tool without a word of how to use ssh", async (
 	expect(loadSetup("bare-only")).rejects.toThrow("adds no tool");
 });
 
-test.if(process.platform === "linux")("commands are counted once, and a strict setup keeps ssh for its tool", async () => {
+sandboxTest("commands are counted once, and a strict setup keeps ssh for its tool", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "bench-test-"));
 	try {
 		const run = async (strict: boolean, line: string) => {
@@ -48,9 +49,10 @@ test.if(process.platform === "linux")("commands are counted once, and a strict s
 			const lines: string[] = [];
 			const mounts = [{ from: bin, to: "/opt/tools/bin" }, { from: uses, to: USES, writable: true }, ...(await countBase(system, strict))];
 			await runInSandbox({ routers: {}, home, mounts, env: {}, command: ["bash", "-c", line], stdin: "", timeoutMs: 20_000, signal: new AbortController().signal, onLine: (l) => lines.push(l) });
-			return { output: lines.join("\n"), uses: readUses(await Bun.file(uses).text()) };
+			return { output: lines.join("\n"), uses: await readUses(uses, "tool") };
 		};
-		const line = "exec 2>&1; ssh -V; tool; tool --help &>/dev/null; for i in 1 2; do curl --version | head -1; done";
+		// The second curl's argument only mentions --help, and the agent can write to the file.
+		const line = `exec 2>&1; ssh -V; tool; tool --help &>/dev/null; curl --version | head -1; curl -s "file:///a --help b"; echo '| made up |' >> ${USES}`;
 		const normal = await run(false, line);
 		expect(normal.output.match(/OpenSSH/g)).toHaveLength(2);
 		expect(normal.uses).toEqual({ ssh: 1, tool: 1, curl: 2 });
@@ -58,6 +60,7 @@ test.if(process.platform === "linux")("commands are counted once, and a strict s
 		expect(strict.output.match(/OpenSSH/g)).toHaveLength(1);
 		expect(strict.output.match(/(ssh|curl): command not found/g)).toHaveLength(3);
 		expect(strict.uses).toEqual({ tool: 1 });
+		expect(await readUses(join(dir, "missing"), "tool")).toBeUndefined();
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}

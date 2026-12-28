@@ -54,7 +54,7 @@ export interface Session {
 	/** Shell commands the agent ran. */
 	calls: number;
 	/** Command → how often it ran, however many are in one shell command. Results from before 2026-12-28 lack it. */
-	uses?: Record<string, number>;
+	uses?: Record<string, number> | undefined;
 	/** Those with a RouterOS command that was turned down. */
 	rejected: number;
 	limits: Limit[];

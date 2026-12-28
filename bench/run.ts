@@ -56,8 +56,8 @@ interface Workplace {
 	mounts: Mount[];
 	env: Record<string, string>;
 	versions: Record<string, string>;
-	/** How often each command was used so far. */
-	uses(): Promise<Record<string, number>>;
+	/** How often each command was used so far, if that can be read. */
+	uses(): Promise<Record<string, number> | undefined>;
 	remove(): Promise<void>;
 }
 
@@ -88,7 +88,7 @@ async function workplace(lab: Lab, setupName: string, setup: Setup, skillsDir: s
 		return {
 			home, env: { ...base, ...own.env }, versions: own.versions, remove,
 			mounts: [{ from: bin, to: "/opt/tools/bin" }, { from: uses, to: USES, writable: true }, ...(await countBase(system, isStrict(setupName))), ...own.mounts],
-			uses: async () => readUses(await Bun.file(uses).text()),
+			uses: () => readUses(uses, setup.tool),
 		};
 	} catch (error) {
 		await remove();
