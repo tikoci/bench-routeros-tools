@@ -30,3 +30,4 @@ globs:
 ignores:
   - "CLAUDE.md"   # one line: @AGENTS.md
   - "archive/**"  # frozen
+  - "results/**"  # what a run saved

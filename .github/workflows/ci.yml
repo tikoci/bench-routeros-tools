@@ -61,6 +61,11 @@ jobs:
           echo "$SHA256  $RUNNER_TEMP/$file" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" actionlint
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # The sandbox tests need bubblewrap, and Ubuntu keeps users from creating namespaces.
+      - name: Allow sandboxes
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Check
         run: bun run check
 

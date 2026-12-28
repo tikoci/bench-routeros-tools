@@ -10,8 +10,11 @@ how to add a scenario.
 ## Layout
 
 - `bench/`: the command-line tool. `lab.ts` runs the routers, `check.ts` proves graders,
-  `scenario.ts` defines what a scenario folder holds.
+  `run.ts` runs agents, `sandbox.ts` confines them, `relay.ts` leads to their model,
+  `agents.ts` starts them and reads their output. `scenario.ts` and `setups.ts` define what those folders hold.
 - `suites/scenarios/<name>/`: one folder per scenario.
+- `suites/setups/<name>/`: one folder per tool setup.
+- `results/<run>/`: one folder per run, committed. `.tools/` caches the setups' tools.
 - `scripts/`: repo tooling (`audit.ts`, `lint-external.sh`).
 - `archive/`: finished work, frozen. Don't edit, port or lint it.
 
@@ -26,7 +29,11 @@ how to add a scenario.
 - **Grade with plain REST, pings and captures**, not with a tool being compared (centrs,
   Networka).
 - **Model runs cost the maintainer's subscription limits.** Ask before starting more than
-  12 sessions.
+  12 sessions, and before passing `--sessions`.
+- **Try changes to the runner with `--agent reference`.** It applies the solution and costs
+  nothing.
+- **Agents under test get no web access and no accounts.** The solutions here are public,
+  and the maintainer's connectors are private.
 - CHRs only. Never put real credentials, addresses, captures or customer names in a
   scenario or a result.
 - Work and small items are issues; there is no backlog file.

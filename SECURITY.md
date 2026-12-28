@@ -1,6 +1,6 @@
 # Security Policy
 
-<!-- From tikoci-github's SECURITY.example.md. Settings read back on 2026-12-26 with the
+<!-- From tikoci-github's SECURITY.example.md. Settings read back on 2026-12-27 with the
 commands in tikoci-github's references/settings.md; the zizmor and bun audit rows are checked
 against .github/workflows. Compare again whenever a setting changes. -->
 
@@ -18,11 +18,18 @@ a scenario's files on them, and grades the result. It connects to no other route
 stores no credentials: quickchr gives each CHR a generated login. Scenarios and results
 are synthetic. Vulnerabilities in RouterOS itself go to MikroTik.
 
+`bench run` also gives an AI agent a shell, in a [sandbox](bench/sandbox.ts) that reaches
+those CHRs and the agent's own model, nothing else: no web, no local services, none of
+your files. The CHRs have no way out either. Your Claude or Codex sign-in stays outside: a
+[relay](bench/relay.ts) adds it to requests for the model and turns down all others. The
+agent can use up your allowance, but can't read the sign-in. A way out of the sandbox, or
+to the sign-in, is a vulnerability.
+
 ## Code scanning
 
 | Check | State |
 | --- | --- |
-| CodeQL, default setup, Extended suite | enabled for `actions`; `javascript-typescript` is pending, because GitHub accepts it only once `main` has some. The Python in `archive/` is frozen, doesn't run, and isn't scanned |
+| CodeQL, default setup, Extended suite | enabled for `javascript-typescript` and `actions`. The Python in `archive/` is frozen, doesn't run, and isn't scanned |
 | zizmor workflow audit, reported to code scanning | enabled |
 | Secret scanning with push protection | enabled |
 | Private vulnerability reporting | enabled |
