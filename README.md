@@ -7,13 +7,12 @@ An agent gets a task on a small network of real RouterOS routers (CHRs run by
 reads the routing table, pulls cables and compares the configuration. No model judges
 another model's work.
 
-**Status (December 2026):** rebuilt around scenarios. There is one scenario and no new
-results yet. The earlier benchmark and its results are in
-[archive/2026-06](archive/2026-06/).
+**Status (December 2026):** rebuilt around scenarios. There are no new results
+yet. The earlier benchmark and its results are in [archive/2026-06](archive/2026-06/).
 
 ## Check the scenarios
 
-Needs [Bun](https://bun.sh), QEMU and about 2 GB of free memory.
+Needs [Bun](https://bun.sh), QEMU and about 3 GB of free memory.
 
 ```sh
 bun install
@@ -31,6 +30,7 @@ labs whose answer is known:
 | Scenario | The agent has to |
 | --- | --- |
 | [ospf-failover](suites/scenarios/ospf-failover/task.md) | set up OSPF on three routers so that traffic survives a cable failure |
+| [two-isps](suites/scenarios/two-isps/task.md) | send staff and guests through different internet providers, each taking over for the other |
 
 ## Add a scenario
 
