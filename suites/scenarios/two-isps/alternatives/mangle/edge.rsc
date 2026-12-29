@@ -16,6 +16,6 @@
 /ip/firewall/address-list/add list=private address=192.168.0.0/16
 /ip/firewall/mangle/add chain=prerouting action=mark-routing new-routing-mark=staff passthrough=no src-address=192.168.10.0/24 dst-address-list=!private
 /ip/firewall/mangle/add chain=prerouting action=mark-routing new-routing-mark=guest passthrough=no src-address=192.168.20.0/24 dst-address-list=!private
-/ip/firewall/mangle/add chain=output action=mark-routing new-routing-mark=only-isp1 passthrough=no src-address=192.0.2.2
-/ip/firewall/mangle/add chain=output action=mark-routing new-routing-mark=only-isp2 passthrough=no src-address=198.51.100.2
+/ip/firewall/mangle/add chain=output action=mark-routing new-routing-mark=only-isp1 passthrough=no src-address=192.0.2.2 dst-address-list=!private
+/ip/firewall/mangle/add chain=output action=mark-routing new-routing-mark=only-isp2 passthrough=no src-address=198.51.100.2 dst-address-list=!private
 /ip/firewall/nat/add chain=srcnat action=masquerade out-interface=ether3 comment="ISP 2"
