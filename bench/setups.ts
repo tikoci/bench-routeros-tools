@@ -12,8 +12,14 @@ export interface Login {
 	key: string;
 }
 
-/** What may not appear in a published file. A key may be printed with other text between its lines. */
-export const secrets = ({ password, key }: Login): string[] => [password, ...key.split("\n").filter((line) => line.length >= 16 && !line.startsWith("-----"))];
+/**
+ * What may not appear in a published file: the password, also as `curl -v` shows it, and the
+ * key, also as `base64` prints it. By line, since other text may be printed in between.
+ */
+export function secrets({ user, password, key }: Login): string[] {
+	const lines = [...key.split("\n"), ...(Buffer.from(key).toString("base64").match(/.{1,76}/g) ?? [])];
+	return [password, Buffer.from(`${user}:${password}`).toString("base64"), ...lines.filter((line) => line.length >= 16 && !line.startsWith("-----"))];
+}
 
 export interface SetupContext {
 	/** The agent's home directory, on this machine. */
@@ -158,10 +164,10 @@ export async function readUses(path: string, tool?: string): Promise<Record<stri
  */
 export async function prepareBase(home: string, logins: SetupContext["logins"], hostKeys: string): Promise<void> {
 	const ssh = join(home, ".ssh");
-	await mkdir(ssh, { recursive: true, mode: 0o700 });
+	await mkdir(join(ssh, "keys"), { recursive: true, mode: 0o700 });
 	await writeFile(join(ssh, "known_hosts"), hostKeys);
-	await writeFile(join(ssh, "config"), Object.entries(logins).map(([router, { user }]) => `Host ${router}\n\tUser ${user}\n\tIdentityFile ~/.ssh/${router}\n`).join(""));
-	for (const [router, { key }] of Object.entries(logins)) await writeFile(join(ssh, router), key, { mode: 0o600 });
+	await writeFile(join(ssh, "config"), Object.entries(logins).map(([router, { user }]) => `Host ${router}\n\tUser ${user}\n\tIdentityFile ~/.ssh/keys/${router}\n`).join(""));
+	for (const [router, { key }] of Object.entries(logins)) await writeFile(join(ssh, "keys", router), key, { mode: 0o600 });
 	await writeFile(join(home, ".netrc"), Object.entries(logins).map(([router, { user, password }]) => `machine ${router} login ${user} password ${password}\n`).join(""), { mode: 0o600 });
 }
 

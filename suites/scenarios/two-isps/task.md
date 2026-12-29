@@ -14,14 +14,16 @@ moment everything uses ISP 1.
 
 Configure edge so that:
 
-1. The staff network uses ISP 1 and the guest network uses ISP 2, for all internet traffic.
+1. The staff network uses ISP 1 and the guest network uses ISP 2, for all internet traffic,
+   whatever its address.
 2. When an ISP stops working, both networks use the other one within 45 seconds. Its
    cable's link can stay up, and the fault can be further away, so that isp1 or isp2 itself
    still answers. When the ISP works again, each network is back on its own ISP within 45
-   seconds.
+   seconds. Connections that are open at the time may break.
 3. Each of edge's two ISP addresses answers pings from the internet (203.0.113.10) that
    arrive through that ISP, while both ISPs work.
-4. Staff and guests still reach edge itself and each other, whichever ISPs work.
+4. Staff and guests still reach edge itself, its web page included, and each other,
+   whichever ISPs work.
 5. The firewall still blocks the ISPs from opening connections to edge, except pings, and
    to the two networks.
 

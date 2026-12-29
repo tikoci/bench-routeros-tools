@@ -51,6 +51,29 @@ const same = (a: Paths, b: Paths) => a.staff === b.staff && a.guest === b.guest;
 const show = (p: Paths) => `staff use ${p.staff}, guests ${p.guest}`;
 const OWN: Paths = { staff: "ISP 1", guest: "ISP 2" };
 
+/**
+ * Every internet address that a network reaches through the wrong ISP. A route that pins a
+ * probed host to one ISP can catch the clients' traffic to that host too.
+ */
+async function strays(lab: Lab): Promise<string[]> {
+	const wrong: string[] = [];
+	await allEnded((["staff", "guest"] as const).map(async (client) => {
+		// In parts, since quickchr ends a command after 10 s.
+		for (const [first, last] of [[10, 26], [27, 43], [44, 60]] as const) {
+			const output = await lab.run(client, `:for i from=${first} to=${last} do={/ping "203.0.113.$i" count=1 interval=100ms}`);
+			for (let i = first; i <= last; i++) {
+				const host = `203.0.113.${i}`;
+				const ttl = output.match(new RegExp(`^ +0 +${host.replaceAll(".", "\\.")} +56 +(\\d+) `, "m"))?.[1];
+				if (ttl !== undefined && ISP_BY_TTL[ttl] === OWN[client]) continue;
+				// One ping can get lost on a busy machine.
+				const isp = await ispOf(lab, client, host);
+				if (isp !== OWN[client]) wrong.push(`${client} reach ${host} through ${isp}`);
+			}
+		}
+	}));
+	return wrong.sort();
+}
+
 /** Whether a page loads. A dropped connection ends at the time limit. */
 async function loads(lab: Lab, from: string, address: string, seconds = 5): Promise<boolean> {
 	const output = (await lab.run(from, `:put ([/tool/fetch url="http://${address}/" output=user as-value duration=${seconds}s]->"status")`)).trim();
@@ -159,7 +182,10 @@ async function outages(lab: Lab, check: keyof typeof OUTAGES, problem: string | 
 			log.push(`${isp} ${state === "disable" ? "stopped" : "back"} ${seconds}s: ${value.shown}`);
 			if (!value.good) pass = false;
 			if (state === "disable") local.push(...(await localProblems(lab)).map((p) => `${p} while ${isp} is stopped`));
-			if (!pass) return { switched: { check, pass, detail: log.join("; ") }, local };
+			if (!pass) {
+				await lab.run(isp, `/interface/enable ${OUTAGES[check]}`);
+				return { switched: { check, pass, detail: log.join("; ") }, local };
+			}
 		}
 	}
 	return { switched: { check, pass, detail: log.join("; ") }, local };
@@ -182,6 +208,7 @@ const scenario: Scenario = {
 		"only-gateway-checked": ["remote-failover"],
 		"only-pings-to-other-isp": ["failover", "remote-failover"],
 		"guests-only-isp2": ["failover", "remote-failover"],
+		"probe-routes-shared": ["own-isp"],
 		"replies-by-default-route": ["answers-on-both-isps"],
 		"firewall-opened": ["firewall"],
 		"only-pings-blocked": ["firewall"],
@@ -196,15 +223,18 @@ const scenario: Scenario = {
 		const changes = edge ? { edge, ...others } : others;
 		await Bun.sleep(TAKES_EFFECT_MS);
 		const { value: steady, seconds } = await settle(SWITCH_MS, () => paths(lab), (p) => same(p, OWN));
+		const stray = same(steady, OWN) ? await strays(lab) : [];
 		const web = await webProblems(lab, OWN);
 		const local = await localProblems(lab);
 		const answers = await pingsAnswered(lab);
 		const blocked = await firewall(lab);
 		const near = await outages(lab, "failover", same(steady, OWN) ? web[0] : show(steady));
-		const far = await outages(lab, "remote-failover", near.switched.pass ? undefined : "failover failed");
+		// The first kind may have failed halfway. The second needs both ISPs in use again.
+		const between = near.switched.pass || !same(steady, OWN) ? steady : (await settle(SWITCH_MS, () => paths(lab), (p) => same(p, OWN))).value;
+		const far = await outages(lab, "remote-failover", same(between, OWN) ? web[0] : show(between));
 		const problems = [...new Set([...local, ...near.local, ...far.local])];
 		return [
-			{ check: "own-isp", pass: same(steady, OWN), detail: `after ${seconds}s ${show(steady)}` },
+			{ check: "own-isp", pass: same(steady, OWN) && stray.length === 0, detail: [`after ${seconds}s ${show(steady)}`, ...stray].join("; ") },
 			{ check: "web-through-own-isp", pass: web.length === 0, detail: web.join("; ") || "both networks load the page through their ISP" },
 			{ check: "local-access", pass: problems.length === 0, detail: problems.join("; ") || "edge and the other network answer" },
 			answers,
