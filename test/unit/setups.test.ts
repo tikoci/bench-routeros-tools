@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { redact } from "../../bench/results.ts";
 import { runInSandbox } from "../../bench/sandbox.ts";
-import { command, countBase, installed, loadSetup, prompt, readUses, setupNames, USES } from "../../bench/setups.ts";
+import { command, countBase, installed, loadSetup, prepareBase, prompt, readUses, secrets, setupNames, USES } from "../../bench/setups.ts";
 import { sandboxTest } from "./sandbox-test.ts";
 
 test("every setup loads, and is told apart only by its own line", async () => {
@@ -29,6 +30,28 @@ test("two runs that install the same tool at once both get it", async () => {
 		expect(readdirSync(join(a, "..")).filter((n) => n.startsWith("tmp-"))).toEqual([]);
 	} finally {
 		await rm(a, { recursive: true });
+	}
+});
+
+test("ssh gets each router's own key, and no line of a key is published", async () => {
+	const home = await mkdtemp(join(tmpdir(), "bench-test-"));
+	try {
+		const body = ["A".repeat(70), "B".repeat(70), "C".repeat(20)];
+		const login = { user: "u", password: "secret-password", key: ["-----BEGIN OPENSSH PRIVATE KEY-----", ...body, "-----END OPENSSH PRIVATE KEY-----", ""].join("\n") };
+		await prepareBase(home, { r1: login, r2: { ...login, key: "other\n" } }, "");
+		expect(await Bun.file(join(home, ".ssh", "keys", "r1")).text()).toBe(login.key);
+		expect((await stat(join(home, ".ssh", "keys", "r1"))).mode & 0o777).toBe(0o600);
+		expect(await Bun.file(join(home, ".ssh", "config")).text()).toContain("Host r2\n\tUser u\n\tIdentityFile ~/.ssh/keys/r2\n");
+		// As a transcript would have it: JSON, with line numbers from the agent's tool.
+		const shown = redact(JSON.stringify(login.key.split("\n").map((l, i) => `${i} ${l}`).join("\n") + login.password), secrets(login));
+		for (const secret of [...body, login.password]) expect(shown).not.toContain(secret);
+		// What `curl -v` and `base64` print.
+		const header = Buffer.from(`${login.user}:${login.password}`).toString("base64");
+		expect(redact(`> Authorization: Basic ${header}`, secrets(login))).toBe("> Authorization: Basic <redacted>");
+		const encoded = Buffer.from(login.key).toString("base64");
+		for (const text of [encoded, encoded.replace(/.{76}/g, "$&\n")]) expect(redact(text, secrets(login)).replace(/<redacted>|\n/g, "").length).toBeLessThan(16);
+	} finally {
+		await rm(home, { recursive: true });
 	}
 });
 

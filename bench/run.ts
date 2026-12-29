@@ -9,7 +9,7 @@ import { Relay } from "./relay.ts";
 import { exhausted, isRejection, lock, newAttempt, type Outcome, type Plan, readLimits, readSessions, redact, type Session, save, unfinished, updateLimits, withoutUsage } from "./results.ts";
 import { HOME, type Mount, runInSandbox } from "./sandbox.ts";
 import { loadScenario, type Scenario, SCENARIOS_DIR } from "./scenario.ts";
-import { countBase, isStrict, loadSetup, must, prepareBase, prompt, readUses, type Setup, SETUPS_DIR, USES } from "./setups.ts";
+import { countBase, isStrict, loadSetup, must, prepareBase, prompt, readUses, secrets, type Setup, SETUPS_DIR, USES } from "./setups.ts";
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -64,7 +64,7 @@ interface Workplace {
 /** The routers as ssh will know them: the sandbox's names with the host keys of this lab. */
 async function hostKeys(lab: Lab): Promise<string> {
 	const lines = await Promise.all(lab.routers.map(async (router) => {
-		const scan = await must(["ssh-keyscan", "-t", "ed25519", "-p", String(lab.access(router).services[22]), "127.0.0.1"]);
+		const scan = await must(["ssh-keyscan", "-t", "ed25519", "-p", String(lab.services(router)[22]), "127.0.0.1"]);
 		return scan.split("\n").filter((l) => l !== "" && !l.startsWith("#")).map((l) => l.replace(/^\S+/, router));
 	}));
 	const keys = lines.flat();
@@ -82,11 +82,11 @@ async function workplace(lab: Lab, setupName: string, setup: Setup, skillsDir: s
 		const system = join(dir, "system");
 		const uses = join(dir, "uses");
 		await Promise.all([mkdir(home), mkdir(bin), mkdir(system), writeFile(uses, "")]);
-		const logins = Object.fromEntries(lab.routers.map((router) => [router, lab.access(router).login]));
-		const base = await prepareBase(home, logins, keys);
+		const logins = await allLogins(lab);
+		await prepareBase(home, logins, keys);
 		const own = await setup.prepare({ home, bin, skillsDir: join(HOME, skillsDir), logins });
 		return {
-			home, env: { ...base, ...own.env }, versions: own.versions, remove,
+			home, env: own.env, versions: own.versions, remove,
 			mounts: [{ from: bin, to: "/opt/tools/bin" }, { from: uses, to: USES, writable: true }, ...(await countBase(system, isStrict(setupName))), ...own.mounts],
 			uses: () => readUses(uses, setup.tool),
 		};
@@ -96,7 +96,8 @@ async function workplace(lab: Lab, setupName: string, setup: Setup, skillsDir: s
 	}
 }
 
-const services = (lab: Lab) => Object.fromEntries(lab.routers.map((router) => [router, lab.access(router).services]));
+const allLogins = async (lab: Lab) => Object.fromEntries(await Promise.all(lab.routers.map(async (router) => [router, await lab.login(router)] as const)));
+const services = (lab: Lab) => Object.fromEntries(lab.routers.map((router) => [router, lab.services(router)]));
 
 /** Read every router with the setup's tool, from inside the sandbox. A setup that can't would be blamed on its tool. */
 async function smokeTest(lab: Lab, name: string, setup: Setup, agent: Agent, keys: string, signal: AbortSignal): Promise<void> {
@@ -146,9 +147,9 @@ async function runSession(options: {
 }): Promise<Session> {
 	const { plan, agent, lab, scenario, task, setupName, setup, keys, runDir, dir, signal } = options;
 	// The only secrets in the sandbox. They die with the lab, but don't belong in a public file.
-	const passwords = lab.routers.map((router) => lab.access(router).login.password);
+	const hidden = Object.values(await allLogins(lab)).flatMap(secrets);
 	const publish = (file: string, content: unknown) =>
-		save(join(dir, file), redact(typeof content === "string" ? content : `${JSON.stringify(content, null, "\t")}\n`, passwords));
+		save(join(dir, file), redact(typeof content === "string" ? content : `${JSON.stringify(content, null, "\t")}\n`, hidden));
 
 	const place = await workplace(lab, setupName, setup, agent.skillsDir, keys);
 	try {

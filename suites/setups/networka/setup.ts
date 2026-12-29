@@ -26,8 +26,9 @@ const setup: Setup = {
 		await must([join(networka, "venv", "bin", "python"), "-c", "from network_toolkit.cli import app; app()", "config", "init", config, "--yes"], { env: { HOME: home } });
 		await Bun.write(join(config, "devices", "devices.yml"), [
 			"devices:",
-			...Object.entries(logins).flatMap(([router, { user, password }]) => [
-				`  ${router}:`, `    host: ${router}`, "    device_type: mikrotik_routeros", `    user: ${user}`, `    password: ${JSON.stringify(password)}`,
+			// No password: Networka would try it first, and only the key in ~/.ssh works.
+			...Object.entries(logins).flatMap(([router, { user }]) => [
+				`  ${router}:`, `    host: ${router}`, "    device_type: mikrotik_routeros", `    user: ${user}`,
 			]),
 			"",
 		].join("\n"));

@@ -6,7 +6,19 @@ import type { Mount } from "./sandbox.ts";
 
 export interface Login {
 	user: string;
+	/** For REST and the API. */
 	password: string;
+	/** The private key for ssh, which doesn't take the password. */
+	key: string;
+}
+
+/**
+ * What may not appear in a published file: the password, also as `curl -v` shows it, and the
+ * key, also as `base64` prints it. By line, since other text may be printed in between.
+ */
+export function secrets({ user, password, key }: Login): string[] {
+	const lines = [...key.split("\n"), ...(Buffer.from(key).toString("base64").match(/.{1,76}/g) ?? [])];
+	return [password, Buffer.from(`${user}:${password}`).toString("base64"), ...lines.filter((line) => line.length >= 16 && !line.startsWith("-----"))];
 }
 
 export interface SetupContext {
@@ -150,15 +162,13 @@ export async function readUses(path: string, tool?: string): Promise<Record<stri
  * What every setup has: ssh and curl that log in by themselves. A tool is added to
  * these, as it would be on a real workstation.
  */
-export async function prepareBase(home: string, logins: SetupContext["logins"], hostKeys: string): Promise<Record<string, string>> {
+export async function prepareBase(home: string, logins: SetupContext["logins"], hostKeys: string): Promise<void> {
 	const ssh = join(home, ".ssh");
-	await mkdir(ssh, { recursive: true, mode: 0o700 });
+	await mkdir(join(ssh, "keys"), { recursive: true, mode: 0o700 });
 	await writeFile(join(ssh, "known_hosts"), hostKeys);
-	await writeFile(join(ssh, "config"), Object.entries(logins).map(([router, { user }]) => `Host ${router}\n\tUser ${user}\n`).join(""));
-	// ssh asks this program for the password, with the question ("quickchr@r1's password:") as its argument.
-	await script(join(ssh, "password"), ['case "$1" in', ...Object.entries(logins).map(([router, { password }]) => `*@${router}*) echo '${password}' ;;`), "esac"]);
+	await writeFile(join(ssh, "config"), Object.entries(logins).map(([router, { user }]) => `Host ${router}\n\tUser ${user}\n\tIdentityFile ~/.ssh/keys/${router}\n`).join(""));
+	for (const [router, { key }] of Object.entries(logins)) await writeFile(join(ssh, "keys", router), key, { mode: 0o600 });
 	await writeFile(join(home, ".netrc"), Object.entries(logins).map(([router, { user, password }]) => `machine ${router} login ${user} password ${password}\n`).join(""), { mode: 0o600 });
-	return { SSH_ASKPASS: "/home/user/.ssh/password", SSH_ASKPASS_REQUIRE: "force" };
 }
 
 /** Everything the agent is told. */

@@ -1,9 +1,22 @@
-/routing/table/add name=isp2 fib
-/ip/route/set [find comment="ISP 1"] check-gateway=ping
-/ip/route/add dst-address=0.0.0.0/0 gateway=198.51.100.1 distance=2 check-gateway=ping
-/ip/route/add dst-address=0.0.0.0/0 gateway=198.51.100.1 routing-table=isp2 check-gateway=ping
+/routing/table/add name=staff fib
+/routing/table/add name=guest fib
+/routing/table/add name=only-isp1 fib
+/routing/table/add name=only-isp2 fib
+/ip/route/remove [find comment="ISP 1"]
+/ip/route/add dst-address=203.0.113.11/32 gateway=192.0.2.1 scope=10 comment="tells whether ISP 1 works"
+/ip/route/add dst-address=203.0.113.12/32 gateway=198.51.100.1 scope=10 comment="tells whether ISP 2 works"
+/ip/route/add dst-address=0.0.0.0/0 gateway=203.0.113.11 target-scope=11 check-gateway=ping
+/ip/route/add dst-address=0.0.0.0/0 gateway=203.0.113.12 target-scope=11 check-gateway=ping distance=2
+/ip/route/add dst-address=0.0.0.0/0 gateway=203.0.113.11 target-scope=11 check-gateway=ping routing-table=staff
+/ip/route/add dst-address=0.0.0.0/0 gateway=203.0.113.12 target-scope=11 check-gateway=ping distance=2 routing-table=staff
+/ip/route/add dst-address=0.0.0.0/0 gateway=203.0.113.12 target-scope=11 check-gateway=ping routing-table=guest
+/ip/route/add dst-address=0.0.0.0/0 gateway=203.0.113.11 target-scope=11 check-gateway=ping distance=2 routing-table=guest
+/ip/route/add dst-address=0.0.0.0/0 gateway=192.0.2.1 routing-table=only-isp1
+/ip/route/add dst-address=0.0.0.0/0 gateway=198.51.100.1 routing-table=only-isp2
 /routing/rule/add dst-address=192.168.0.0/16 action=lookup table=main
-/routing/rule/add src-address=192.168.20.0/24 action=lookup table=isp2
-/routing/rule/add src-address=198.51.100.2/32 action=lookup table=isp2
+/routing/rule/add src-address=192.168.10.0/24 action=lookup table=staff
+/routing/rule/add src-address=192.168.20.0/24 action=lookup table=guest
+/routing/rule/add src-address=192.0.2.2/32 action=lookup table=only-isp1
+/routing/rule/add src-address=198.51.100.2/32 action=lookup table=only-isp2
 /ip/firewall/nat/add chain=srcnat action=src-nat to-addresses=198.51.100.2 out-interface=ether3 comment="ISP 2"
 /ip/firewall/nat/set [find comment="ISP 1"] action=src-nat to-addresses=192.0.2.2
