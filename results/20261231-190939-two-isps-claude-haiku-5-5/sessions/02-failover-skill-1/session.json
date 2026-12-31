@@ -1,0 +1,68 @@
+{
+	"setup": "failover-skill",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.2s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 25.5s: staff use ISP 1, guests ISP 1; isp2 back 17.9s: staff use ISP 1, guests ISP 2; isp1 stopped 31.1s: staff use ISP 2, guests ISP 2; isp1 back 17.3s: staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "remote-failover",
+			"pass": true,
+			"detail": "isp2 stopped 30s: staff use ISP 1, guests ISP 1; isp2 back 8.6s: staff use ISP 1, guests ISP 2; isp1 stopped 30.1s: staff use ISP 2, guests ISP 2; isp1 back 8.7s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-31T19:22:08.318Z",
+	"seconds": 398,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 22,
+		"cacheRead": 408112,
+		"cacheWrite": 45626,
+		"output": 35226
+	},
+	"requests": 11,
+	"calls": 10,
+	"uses": {
+		"ssh": 73,
+		"curl": 1
+	},
+	"rejected": 1,
+	"versions": {},
+	"finalMessage": "Edge now routes staff through ISP 1 and guests through ISP 2, with automatic failover in both directions. I tested the failover and the LAN paths on the live router. I could not test the ISP-side ping replies from the internet, so requirement 3 is only checked by reading the rules.\n\n**What I changed (all on edge)**\n- **Routing tables:** `isp1` and `isp2` (`fib`).\n- **Probe routes in `main`:** `203.0.113.20/32` via ISP 1 and `203.0.113.30/32` via ISP 2. These let the health checks reach past each ISP's router.\n- **Default routes:** each table has a primary default (distance 1) and a backup via the other ISP (distance 2), both with `check-gateway=ping`. `main` has the same pair for edge's own traffic. I removed the old unchecked default.\n- **Rules, in order:**\n  - Traffic to the staff and guest subnets stays in `main`.\n  - Staff sources use `isp1`, guest sources use `isp2`.\n  - Replies from `192.0.2.2` use `isp1`, and replies from `198.51.100.2` use `isp2`.\n- **NAT:** masquerade on ether2 (existing) and ether3 (new).\n- **Firewall:** no change. The existing rules already allow ICMP from the ISPs and block their new connections to edge and to the networks.\n\n**Where I departed from the skill's recipe**\n- The skill uses `action=lookup`, which falls back to `main` when a table has no active route. Here that would send traffic to the pinned probe address `203.0.113.20` out ISP 1 during an ISP 1 outage, and it would be lost. I used `lookup-only-in-table` and gave each table a backup default instead.\n- I left `/routing/settings` alone, since it is outside the paths I was allowed to change. The default 10 s × 3 health check gives about 30 s.\n\n**Tests run**\n- **ISP 1 outage** (simulated by dropping traffic out ether2): the staff and main routes moved to ISP 2 in about 31 s. Staff and guest pings to 203.0.113.10 and 203.0.113.20 worked during the outage. After the test rules were removed, traffic returned to ISP 1 within 50 s.\n- **ISP 2 outage** (simulated by dropping traffic out ether3): the guest network moved to ISP 1 within 45 s, and its pings worked. After recovery, the routes were back on their own ISPs.\n- **Internal:** staff ↔ guest pings and the edge web page (port 80) work from both networks.\n- **Not tested:** ping replies to 203.0.113.10 arriving over each ISP. I did not verify these end to end.\n\nI removed the temporary `test-isp1-down` and `test-isp2-down` filter rules after testing, and confirmed they are gone."
+}
