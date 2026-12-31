@@ -79,7 +79,7 @@ sessions unless told to.
 | --- | --- |
 | [bare](suites/setups/bare/setup.ts) | `ssh` and `curl`, which log in to the routers by themselves |
 | [centrs](suites/setups/centrs/setup.ts) | that, plus [centrs](https://github.com/tikoci/centrs) and [routeros-skills](https://github.com/tikoci/routeros-skills) |
-| [failover-skill](suites/setups/failover-skill/setup.ts) | that, plus [one page about failover](suites/setups/failover-skill/routeros-wan-failover/SKILL.md) between two providers |
+| [failover-skill](suites/setups/failover-skill/setup.ts) | that, plus [one page about failover](suites/setups/failover-skill/routeros-wan-failover/SKILL.md) between two providers. It has [known faults](suites/setups/failover-skill/README.md) |
 | [networka](suites/setups/networka/setup.ts) | that, plus [Networka](https://github.com/narrowin/networka) |
 
 With centrs and Networka, the agent is told to prefer the tool, and the report shows how
@@ -130,15 +130,17 @@ New tokens are input that wasn't read from the cache. Cost is at API prices.
   points either way.
 - **The failures differ.** Both failed sessions with the skill probed 203.0.113.10, which also
   serves the web page, and let the networks fall back to `main`, as the skill's example does.
-  There that address stays pinned to ISP 1, so staff lost the page when ISP 1 failed. The skill
-  warns against probing an address that clients use, but four of its six sessions did. Without
-  the skill, one session left out `scope` and `target-scope`, decided that `check-gateway`
-  can't see that far, and said so. The other sent traffic for the two probed addresses
-  through the wrong ISP.
-- **With the skill, Haiku used fewer tokens.** Every session with it, and it was opened in all
-  six, used less new input and output and cost less than every bare session (p = 0.002 each,
-  not corrected for comparing several measures). The difference in time is less certain
-  (p = 0.13).
+  There that address stays pinned to ISP 1. When ISP 1 failed, staff couldn't load the page in
+  three of the four failed checks. In the fourth, session 6's `failover`, their pings already
+  got no answer, so the page wasn't tried. The skill warns against probing an address that
+  clients use, but four of its six sessions did. Without the skill, one session left out `scope`
+  and `target-scope`, decided that `check-gateway` can't see that far, and said so. The other
+  sent traffic for the two probed addresses through the wrong ISP.
+- **With the skill setup, Haiku used fewer tokens.** Every session with it used less new input
+  and output and cost less than every bare session (p = 0.002 each, not corrected for comparing
+  several measures). The difference in time is less certain (p = 0.13). The setup's prompt also
+  says that a skill is installed, and all six sessions opened it, so this can't tell the page's
+  effect from the reminder's.
 
 ### two-isps, first version
 
