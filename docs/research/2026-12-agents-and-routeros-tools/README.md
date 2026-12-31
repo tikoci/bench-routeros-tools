@@ -8,8 +8,9 @@ page keeps the reasoning.
 ## Where we stand
 
 1. **Making commands easier to send isn't worth more effort.** Current models already do it.
-2. **Four things look worth it:** knowledge a model gets wrong, a safe place to try a change,
-   a change that undoes itself, and a check afterwards that wasn't written by the agent.
+2. **Three things look worth it:** a safe place to try a change, a change that undoes itself, and
+   a check afterwards that wasn't written by the agent. Knowledge was a fourth, but our first
+   test of it showed no gain in passing.
 3. **Asking "are you sure?" isn't a safety measure.** Rollback and checks are. A person's
    attention is worth spending on a choice they can judge.
 4. **CLI, MCP, skill or plugin is packaging.** It decides who can use a tool, not how good it is.
@@ -20,12 +21,24 @@ Points 1 and 3 have evidence below. Point 2 is mostly a judgment, and issue [#11
 
 ### Our benchmark
 
-All 22 sessions in [results](../../../results/) passed, so they show costs and not benefits.
-Two things stand out anyway:
+The first 22 sessions in [results](../../../results/) all passed, so they show costs and not
+benefits. Told to prefer a tool, Sonnet still used `ssh` for most of the work.
 
-- Told to prefer a tool, Sonnet still used `ssh` for most of the work.
-- All 5 Sonnet answers to `two-isps` checked hosts beyond each provider, and no Haiku answer
-  did, whatever tool it had. What differed was knowledge.
+In those, all 5 Sonnet answers to `two-isps` checked hosts beyond each provider, and no Haiku
+answer did, whatever tool it had. We took that for missing knowledge. A
+[follow-up](https://github.com/tikoci/bench-routeros-tools/pull/13), six Haiku sessions with a
+one-page failover skill and six without, says otherwise:
+
+- **Haiku knew the method, but not that it was needed.** Once the task mentioned faults further
+  away, 5 of 6 sessions without the skill checked beyond the provider.
+- **The skill didn't change the pass rate**, 4 of 6 each. Six per setup only shows very large
+  effects. Sessions with the skill did cost less.
+- **Agents copied the example and ignored the warning next to it.** Four of six did what the skill
+  said not to do. For two, the example's fallback turned that into a failure.
+- **The skill's own test couldn't show that mistake.**
+
+So a statement of what must be true, and a check of it, may matter more than instructions. That's
+a guess from two failures.
 
 ### Agents running a real network
 
@@ -41,6 +54,9 @@ full command logs for 14. No write that we found needed a site visit to recover.
   harness asked a person 61 times. All 61 were accepted, 41 of them within 10 seconds. One
   prompt nearly did harm: it held up cancelling a rollback that was about to undo a good change.
 - **The riskiest work was done on a bench first.**
+- **Much of the extra work came from steps done differently than planned**, usually hands-on ones.
+  The agent then had to find out what the network really looked like before going on. This is from
+  a maintainer who followed the work, not from the logs.
 
 It's one network and one owner. Later changes at the remote site had no rollback armed, as far
 as we saw, so that risk is untested, not absent.
@@ -56,8 +72,22 @@ Tried on one CHR with 7.25.3 on 2026-12-31:
   works in one command, but a menu that doesn't exist is a syntax error, and nothing runs.
   Wrapping each part in `:parse` and `:do … on-error` keeps the others.
 - **Safe mode works over plain `ssh`.** `take`, change, check, `release` in one command brought a
-  router back about 6 seconds after a rule that cut off its own access. After 120 changes it had
+  router back about 8 seconds after it started, though it had cut off its own access. After 120 changes it had
   silently stopped protecting anything. Details: [quickchr#486](https://github.com/tikoci/quickchr/issues/486).
+
+### An earlier prototype
+
+[routeros-muse](https://github.com/tikoci/routeros-muse), a prototype that is now retired, tried a web console with an agent beside the network. It has no measurements, and most of
+its skills say they weren't tested in use, but these ideas are worth keeping:
+
+- [`field-sheets`](https://github.com/tikoci/routeros-muse/blob/main/templates/network/.agents/skills/field-sheets/SKILL.md):
+  every physical step has an expected result and a stop condition, and a ticked box doesn't prove
+  that a cable moved.
+- [`decision-board-lifecycle`](https://github.com/tikoci/routeros-muse/blob/main/templates/network/.agents/skills/decision-board-lifecycle/SKILL.md):
+  a page made for one decision, thrown away once the decision is recorded.
+- [`change-apply`](https://github.com/tikoci/routeros-muse/blob/main/templates/network/.agents/skills/change-apply/SKILL.md):
+  the change is stored on the router as a script and run there, so it doesn't depend on the session.
+- A password dialog that the agent can open but not fill in, so the password stays out of the chat.
 
 ### Elsewhere
 
@@ -112,6 +142,9 @@ The part that agents can't improve by themselves is how a person answers. A text
 
 Unlike a dashboard, it's made when needed and thrown away.
 
+The same goes for hands-on work, where much of the trouble above started: one step at a time, a picture of the ports, and then the view reads the router and shows whether the cable is
+where it should be. That checks the step instead of trusting a "done".
+
 [MCP Apps](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx)
 has a detail that matters here: a tool can be visible to the app only, and the host must then leave
 it out of the agent's list. "Apply" could be a button that the agent can't press. This only holds
@@ -121,8 +154,9 @@ Two limits. An app needs a host that draws it: the project lists Claude, ChatGPT
 haven't confirmed that a terminal agent does, so there has to be a text version. And an app doesn't
 make a change safe, so the rollback comes first.
 
-**Cheapest test:** one view with a real decision, such as choosing between two failover designs with
-results from quickchr. Compare the answers with those to the same question as text.
+**Cheapest test:** one read-only view with a real decision or one real step. Compare the answers
+with those to the same question as text. centrs is the place for it, and its notes are in
+[centrs#758](https://github.com/tikoci/centrs/pull/758).
 
 ### Packaging for people who run a network, not a toolchain
 
@@ -149,17 +183,17 @@ by side on one connection. SSH's real disadvantage is text output, and `:seriali
 - A harder scenario where a tool clearly beats plain `ssh`: then the wrapper does matter.
 - A tool that improves neither the pass rate nor safety on scenarios that plain `ssh` can fail:
   then stop adding agent features to it.
-- A short skill that doesn't help Haiku on `two-isps`: then the knowledge gap isn't
-  fixed by a page of text, and rosetta or a check afterwards has to cover it.
+- A corrected skill that raises the pass rate, on `two-isps` and on a scenario it wasn't written
+  for: then knowledge goes back on the list.
 
 ## Open work
 
 | Issue | Covers |
 | --- | --- |
-| [#11](https://github.com/tikoci/bench-routeros-tools/issues/11) | benchmark data that can tell setups apart, starting with the failover skill |
-| [routeros-skills#102](https://github.com/tikoci/routeros-skills/issues/102) | the failover skill |
-| [quickchr#486](https://github.com/tikoci/quickchr/issues/486) | safe mode and timed rollback |
+| [#11](https://github.com/tikoci/bench-routeros-tools/issues/11) | benchmark data that can tell setups apart |
+| [routeros-skills#102](https://github.com/tikoci/routeros-skills/issues/102) | the failover skill, not yet good enough to publish |
+| [quickchr#486](https://github.com/tikoci/quickchr/issues/486) | safe mode, timed rollback, and a safe apply as an experiment |
 | [rosetta#288](https://github.com/tikoci/rosetta/issues/288) | error messages and other datasets |
 
-No issue yet, because each needs a decision first: the safe apply and where it lives, the evidence
-format, the MCP App test, the plugin.
+The MCP App idea is parked in centrs's matrix, for a later session. No home yet, because each needs a
+decision first: the evidence format and the plugin.
