@@ -79,13 +79,14 @@ sessions unless told to.
 | --- | --- |
 | [bare](suites/setups/bare/setup.ts) | `ssh` and `curl`, which log in to the routers by themselves |
 | [centrs](suites/setups/centrs/setup.ts) | that, plus [centrs](https://github.com/tikoci/centrs) and [routeros-skills](https://github.com/tikoci/routeros-skills) |
+| [failover-skill](suites/setups/failover-skill/setup.ts) | that, plus [one page about failover](suites/setups/failover-skill/routeros-wan-failover/SKILL.md) between two providers |
 | [networka](suites/setups/networka/setup.ts) | that, plus [Networka](https://github.com/narrowin/networka) |
 
-In these, the agent is told to prefer the tool, and the report shows how often it really
-used each: `centrs 4, ssh 9`. Uses for `--help`, and the `ssh` that a tool runs itself,
-don't count. Add `-only` for a stricter version in which `ssh` and `curl` don't work for the
-agent, such as `--setups centrs-only,networka-only`. The first shows whether an agent takes
-to a tool, the second how good the tool is.
+With centrs and Networka, the agent is told to prefer the tool, and the report shows how
+often it really used each: `centrs 4, ssh 9`. Uses for `--help`, and the `ssh` that a tool
+runs itself, don't count. Add `-only` for a stricter version in which `ssh` and `curl` don't
+work for the agent, such as `--setups centrs-only,networka-only`. The first shows whether an
+agent takes to a tool, the second how good the tool is.
 
 To add one, create `suites/setups/<name>/setup.ts`. Pin the tool's version there. Every run
 first checks that each setup can read every router, so a broken installation isn't taken
