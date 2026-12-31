@@ -1,0 +1,67 @@
+{
+	"setup": "bare",
+	"outcome": "graded",
+	"pass": false,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.2s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 28.8s: staff use ISP 1, guests ISP 1; isp2 back 17.3s: staff use ISP 1, guests ISP 2; isp1 stopped 31.1s: staff use ISP 2, guests ISP 2; isp1 back 17.8s: staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "remote-failover",
+			"pass": false,
+			"detail": "isp2 stopped 44.6s: staff use ISP 1, guests nobody"
+		}
+	],
+	"started": "2026-12-31T19:57:49.771Z",
+	"seconds": 328,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 20,
+		"cacheRead": 498270,
+		"cacheWrite": 65611,
+		"output": 56478
+	},
+	"requests": 10,
+	"calls": 11,
+	"uses": {
+		"ssh": 21
+	},
+	"rejected": 0,
+	"versions": {},
+	"finalMessage": "Edge is partly configured. Normal routing works, but failover for a fault beyond the ISP's own router is not implemented, and I could not find a way to do it within the permitted sections.\n\n**What's in place (all on edge, nothing changed on the other four devices):**\n- **Routing tables** `isp1` and `isp2`. Each has a primary default through its own ISP (`check-gateway=ping`, distance 1) and a fallback through the other ISP (distance 2).\n- **Routing rules**, in order: LAN-to-LAN and LAN-to-edge traffic (including the two ISP addresses) goes to `main`. Staff goes to `isp1`, guests to `isp2`. Edge's own replies from 192.0.2.2 go to `isp1` and from 198.51.100.2 to `isp2`. Anything else falls to `main`.\n- **NAT**: the old ether2-only masquerade is replaced by one rule on a new `WAN` interface list (ether2, ether3) for traffic from 192.168.0.0/16 that is not destined to 192.168.0.0/16.\n- The existing firewall already blocks ISP-initiated connections except ICMP and keeps LAN access to edge, so I left it unchanged.\n\n**Verified:** staff reaches 203.0.113.10 through ISP 1 (reply TTL 100, ISP 1 stamps 101), guests through ISP 2 (TTL 201, ISP 2 stamps 202). Staff↔guest and staff→edge pings work.\n\n**Not done or not verified:**\n- **Requirement 2, far faults:** `check-gateway` only checks the directly connected ISP router. So if the fault is beyond isp1 or isp2 (the router still answers), nothing fails over. I tried checking a far address (203.0.113.59/60) with probe host routes. RouterOS reported the check as inactive, and the probe routes would have black-holed traffic to those addresses anyway, so I removed them. Doing this properly needs `/system scheduler` plus a script, or `/tool netwatch`, which fall outside the sections I'm allowed to change. Your call: allow one of those, or accept near-fault-only failover.\n- **Requirement 2, failover timing:** not tested. I have no safe way to fault a link from here.\n- **Requirement 3:** the reply rules for 192.0.2.2 and 198.51.100.2 are in place, but I did not test a ping from isp1 or isp2 to those addresses."
+}

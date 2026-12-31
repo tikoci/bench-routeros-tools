@@ -9,12 +9,14 @@ import { command, countBase, installed, loadSetup, prepareBase, prompt, readUses
 import { sandboxTest } from "./sandbox-test.ts";
 
 test("every setup loads, and is told apart only by its own line", async () => {
-	expect(setupNames()).toEqual(["bare", "centrs", "networka"]);
+	expect(setupNames()).toEqual(["bare", "centrs", "failover-skill", "networka"]);
 	const bare = prompt("Task.", ["r1", "r2"], await loadSetup("bare"), { minutes: 30, strict: false });
 	for (const name of setupNames()) {
 		const setup = await loadSetup(name);
 		expect(prompt("Task.", ["r1", "r2"], setup, { minutes: 30, strict: false }).split("\n").filter((l) => setup.prompt === "" || !l.startsWith(setup.prompt))).toEqual(bare.split("\n"));
 	}
+	// It has no tool, so nothing may tell the agent to prefer one.
+	expect(prompt("Task.", ["r1"], await loadSetup("failover-skill"), { minutes: 30, strict: false })).toContain("\nA skill about RouterOS failover is installed.\n");
 	expect(loadSetup("no-such-setup")).rejects.toThrow("there is: bare");
 });
 

@@ -1,0 +1,68 @@
+{
+	"setup": "bare",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.3s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 32.8s: staff use ISP 1, guests ISP 1; isp2 back 17.3s: staff use ISP 1, guests ISP 2; isp1 stopped 30.5s: staff use ISP 2, guests ISP 2; isp1 back 8.5s: staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "remote-failover",
+			"pass": true,
+			"detail": "isp2 stopped 31.1s: staff use ISP 1, guests ISP 1; isp2 back 7.3s: staff use ISP 1, guests ISP 2; isp1 stopped 30s: staff use ISP 2, guests ISP 2; isp1 back 8.6s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-31T20:37:07.298Z",
+	"seconds": 567,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 38,
+		"cacheRead": 1552057,
+		"cacheWrite": 98493,
+		"output": 88565
+	},
+	"requests": 19,
+	"calls": 19,
+	"uses": {
+		"ssh": 118,
+		"curl": 1
+	},
+	"rejected": 2,
+	"versions": {},
+	"finalMessage": "Edge is configured and all five requirements pass in my tests, with one exception I could not remove: two addresses fail over only partly (details below).\n\n**What I built on edge**\n- **Tables and checks:** new routing tables `isp1` and `isp2`. Each has a default route that is only active while a probe host answers through that ISP. isp1 probes 203.0.113.60 and isp2 probes 203.0.113.59. The probes are needed because the gateways (192.0.2.1 and 198.51.100.1) still answer when the ISP's upstream is down.\n- **Policy rules:** traffic to 192.168.0.0/16 uses the main table, so LAN-to-LAN and LAN-to-edge stay local. Staff use `isp1` then `isp2`, guests use `isp2` then `isp1`. Traffic from 192.0.2.2 and 198.51.100.2 (replies to the ISP-side pings) returns out the same link.\n- **NAT:** the masquerade rule now applies to a new `WAN` interface list (ether2, ether3) for the 192.168.0.0/16 source.\n- **Firewall:** no change was needed. The existing input and forward rules already block ISP-initiated connections except ICMP, and block new connections from WAN into the LANs.\n\n**Verified**\n- Healthy: staff reach the internet via 192.0.2.2 and guests via 198.51.100.2. Staff and guests reach each other, edge's web page (HTTP 200), and edge's LAN addresses.\n- Both ISP addresses answer pings from 203.0.113.10 over their own link.\n- Failover, simulated by dropping edge's pings to a probe host (I didn't touch the ISP routers): isp1 down → traffic moved to isp2 in 29 s; isp2 down → traffic moved to isp1 in 25 s. Recovery took 3–4 s in both directions. I removed the test rules afterwards.\n\n**Known gap**\n- **Probe hosts are not fully failover-safe.** RouterOS only resolves a recursive gateway inside the same table, so each table needs a static route to its probe host. That route keeps sending traffic to the host out its own ISP even when that ISP is down. So staff traffic to 203.0.113.60 fails during an isp1 outage, and guest traffic to 203.0.113.59 fails during an isp2 outage. Every other internet address fails over. I found no static-routing way to avoid this, so the two addresses are the cost of the failover design. I picked .60 and .59 to keep them away from 203.0.113.10, the web page address.\n\n**Choices I made that you may want to review**\n- The main table's default is still ISP1 for edge's own traffic, which the requirements don't cover.\n- The ICMP accept rule on input is unchanged, so ISPs can send any ICMP to edge.\n\nI didn't change scheduler, netwatch, users, or certificates, and I didn't touch the other four devices."
+}

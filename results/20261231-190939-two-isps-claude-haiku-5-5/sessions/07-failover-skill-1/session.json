@@ -1,0 +1,67 @@
+{
+	"setup": "failover-skill",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.2s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 28.3s: staff use ISP 1, guests ISP 1; isp2 back 7.4s: staff use ISP 1, guests ISP 2; isp1 stopped 31.1s: staff use ISP 2, guests ISP 2; isp1 back 18.9s: staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "remote-failover",
+			"pass": true,
+			"detail": "isp2 stopped 30s: staff use ISP 1, guests ISP 1; isp2 back 7.9s: staff use ISP 1, guests ISP 2; isp1 stopped 30.6s: staff use ISP 2, guests ISP 2; isp1 back 7.7s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-31T20:14:58.718Z",
+	"seconds": 334,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 18,
+		"cacheRead": 267152,
+		"cacheWrite": 32490,
+		"output": 27377
+	},
+	"requests": 9,
+	"calls": 8,
+	"uses": {
+		"ssh": 31
+	},
+	"rejected": 1,
+	"versions": {},
+	"finalMessage": "Edge is configured and all five requirements check out in tests. Staff and guest both fail over within the 45-second window, and both come back afterward.\n\n**What I changed on edge**\n- **Old default removed:** the single default route through ISP 1 is gone.\n- **Probe routes:** 203.0.113.20 is pinned through ISP 1 and 203.0.113.30 through ISP 2, so each provider's health is measured by its own host.\n- **Recursive defaults:** `main` has a default through each probe, ISP 1 at distance 1 and ISP 2 at distance 2 as backup. Each has `check-gateway=ping` and `target-scope=11`.\n- **Per-network tables:** `via-wan1` and `via-wan2` (FIB) each have a default through their ISP, with the same check.\n- **Routing rules:**\n  - Traffic to 192.168.10.0/24 and 192.168.20.0/24 stays in `main`, so staff, guests and edge reach each other directly.\n  - Replies from 192.0.2.2 leave via ISP 1, and replies from 198.51.100.2 leave via ISP 2.\n  - Staff (192.168.10.0/24) use `via-wan1` and guests (192.168.20.0/24) use `via-wan2`. Each falls back to `main` when its table has no active route.\n- **NAT:** added masquerade on ether3, so guest traffic leaving via ISP 2 is translated.\n- **Firewall:** no change needed. The existing rules already block ISP-initiated connections, allow ICMP, and allow LAN access to edge.\n\n**What I tested**\n- Staff and guest reach the internet, each other, and edge's web page.\n- ISP 1 and ISP 2 each answer pings from 203.0.113.10 through their own address.\n- I simulated a fault beyond ISP 1 by dropping edge's probe to 203.0.113.20. Staff's route went inactive and its traffic moved to ISP 2, shown by the NAT counter. Once the probe was restored, the route returned to ISP 1 within 45 seconds.\n- I ran the same test for ISP 2. Guests moved to ISP 1 and back.\n- ISP 1 cannot open a TCP connection to edge's web port, but its pings are answered.\n- All temporary test rules are removed.\n\n**Choices and caveats**\n- I used one probe host per ISP. If that host dies while the ISP is fine, the switch happens anyway. Two probes per ISP would avoid this.\n- I did not change `/routing/settings`, which is outside the allowed list. Its defaults (10 s interval, 2 pings) give detection of roughly 20 seconds. My 45-second waits passed, but I did not measure the exact switch time.\n- I did not add a second probe on the ISP 2 side to test its \"fault beyond\" case separately. The ISP 2 failure was tested the same way as ISP 1.\n- I did not touch the other four devices."
+}

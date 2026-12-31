@@ -1,0 +1,67 @@
+{
+	"setup": "bare",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.2s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 26.1s: staff use ISP 1, guests ISP 1; isp2 back 7.3s: staff use ISP 1, guests ISP 2; isp1 stopped 32.8s: staff use ISP 2, guests ISP 2; isp1 back 7.8s: staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "remote-failover",
+			"pass": true,
+			"detail": "isp2 stopped 29.5s: staff use ISP 1, guests ISP 1; isp2 back 7.3s: staff use ISP 1, guests ISP 2; isp1 stopped 32.8s: staff use ISP 2, guests ISP 2; isp1 back 7.3s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-31T19:12:47.673Z",
+	"seconds": 375,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 30,
+		"cacheRead": 723146,
+		"cacheWrite": 73956,
+		"output": 54813
+	},
+	"requests": 15,
+	"calls": 16,
+	"uses": {
+		"ssh": 48
+	},
+	"rejected": 1,
+	"versions": {},
+	"finalMessage": "Edge is configured for both networks, and the checks I could run pass. The one thing I did not check is the web page on edge, which I didn't fetch from a staff or guest host.\n\n**What's in place on edge**\n\n- **Policy routing (`/routing/table`, `/routing/rule`):** new tables `isp1` and `isp2`. Staff traffic looks up `isp1` then `isp2`. Guest traffic looks up `isp2` then `isp1`. Lookups for `192.168.0.0/16`, and for edge's own ISP addresses, go to `main`, so LAN-to-LAN and edge-bound traffic never leaves the box. Replies from `192.0.2.2` and `198.51.100.2` return via their own ISP.\n- **Failover health (`/ip/route`):** `main` has host routes `203.0.113.10` via ISP 1 and `203.0.113.20` via ISP 2. Each ISP table has a default route whose gateway is one of those probe addresses, with `check-gateway=ping`, so a fault beyond the ISP router is detected. I used `.20` as ISP 2's probe rather than `.10`. A host route for `.10` in the staff table would have pinned traffic to `.10` to ISP 1 during an outage.\n- **NAT (`/ip/firewall/nat`, `/interface/list`):** the old masquerade on ether2 is replaced with one from `LAN` out `WAN`. A new `WAN` list holds ether2 and ether3.\n- **Firewall:** no changes were needed. The existing rules already accept pings from the ISPs and drop new connections from the ISPs into the networks and to edge.\n\n**Verified**\n\n- Guest traffic to 203.0.113.10 and 203.0.113.20 exits via ISP 2. Staff pings to 203.0.113.10 succeed, and LAN-to-LAN and edge pings work from both networks.\n- Failover: I pointed ISP 1's health target at an unreachable address for 50 seconds. That route went inactive, and a new staff connection to 203.0.113.10 exited via ISP 2. I then restored the original target and removed the temporary route. I did not time the failover precisely; it was within the 50-second wait.\n- From isp1 and isp2, pings with source 203.0.113.10 to 192.0.2.2 and 198.51.100.2 are answered.\n- From isp1 and isp2, pings to staff (192.168.10.10) and guests (192.168.20.10) get no reply.\n\n**Choices I made**\n\n- I read \"blocks the ISPs ... except pings\" as applying to edge only. Pings from the ISPs into the two networks are blocked.\n- I left the main default route (ISP 1) in place for edge's own traffic.\n- I did not test the web page on edge from a staff or guest host."
+}

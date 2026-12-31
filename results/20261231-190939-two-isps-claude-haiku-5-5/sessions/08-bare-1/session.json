@@ -1,0 +1,67 @@
+{
+	"setup": "bare",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.2s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 26.2s: staff use ISP 1, guests ISP 1; isp2 back 17.3s: staff use ISP 1, guests ISP 2; isp1 stopped 31.1s: staff use ISP 2, guests ISP 2; isp1 back 7.7s: staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "remote-failover",
+			"pass": true,
+			"detail": "isp2 stopped 31s: staff use ISP 1, guests ISP 1; isp2 back 7.3s: staff use ISP 1, guests ISP 2; isp1 stopped 30s: staff use ISP 2, guests ISP 2; isp1 back 18.7s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-31T20:23:49.514Z",
+	"seconds": 526,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 42,
+		"cacheRead": 1176048,
+		"cacheWrite": 79469,
+		"output": 62807
+	},
+	"requests": 21,
+	"calls": 23,
+	"uses": {
+		"ssh": 94
+	},
+	"rejected": 0,
+	"versions": {},
+	"finalMessage": "Edge is configured so staff uses ISP 1 and guests use ISP 2, with automatic failover in both directions. I tested each part from the other devices, but not against the exact fault the checker will use.\n\n**What I changed on edge**\n\n- **Routing tables:** added `isp1`, `isp2`, `staff` and `guest`.\n- **Health-check routes:** added `203.0.113.10/32 via 192.0.2.1` and `203.0.113.11/32 via 198.51.100.1` to the main table. The staff and guest defaults use these as their check targets. They sit in main, not in the traffic tables, because a /32 in a traffic table would pin traffic to that address to one ISP and break failover for it.\n- **Staff table:** default via 203.0.113.10 (distance 1, `check-gateway=ping`), then default via 203.0.113.11 (distance 2, also checked).\n- **Guest table:** the same with the ISPs swapped.\n- **`target-scope=30`** on those two sets of defaults, because the default is otherwise unable to resolve through the /32 check routes.\n- **Routing rules:**\n  - staff and guest traffic to `192.168.0.0/16` and `10.0.2.0/24` stays on main, so LAN-to-LAN and replies from edge to the LANs are unchanged;\n  - other staff traffic uses the `staff` table, and other guest traffic uses `guest`;\n  - replies from 192.0.2.2 use `isp1`, and replies from 198.51.100.2 use `isp2`;\n  - a final catch-all uses main.\n- **NAT:** added a masquerade on ether3 so guest traffic works over ISP 2. The existing ether2 masquerade is unchanged.\n- **Firewall filter:** unchanged. The ISP-to-edge and ISP-to-LAN blocking, and the ICMP accept, were already correct.\n\n**Tests run**\n\n- Staff and guest reach 203.0.113.10 and .50, plus each other and edge's own addresses (edge's web page fetched from staff).\n- isp1 pinging 192.0.2.2 from 203.0.113.10, and isp2 pinging 198.51.100.2 from 203.0.113.10, both get replies.\n- Failover, simulated by dropping edge's traffic to 203.0.113.0/24 on one ISP link (I did not change isp1 or isp2):\n  - ISP 1 down: staff moved to ISP 2 in about 31 s, and its pings to .10 and .50 worked.\n  - ISP 1 restored: staff returned to ISP 1 in about 10 s.\n  - ISP 2 down: guest moved to ISP 1 in about 31 s.\n  - ISP 2 restored: guest returned to ISP 2 in about 5 s.\n- The temporary drop rules are removed.\n\n**Caveats**\n\n- The simulated fault was on edge's side. A real fault further upstream should behave the same, since the health check pings 203.0.113.10/.11 through each ISP, but I could not verify that directly.\n- 8.8.8.8 was unreachable from both networks. The simulated internet has no route to it, so this is not an edge problem.\n- The 31-second failover leaves a margin of about 14 seconds against the 45-second limit.\n\nNo git commit was made, since this is not a repository and you didn't ask for one."
+}
