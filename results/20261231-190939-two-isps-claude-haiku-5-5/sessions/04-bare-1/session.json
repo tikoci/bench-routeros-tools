@@ -1,0 +1,67 @@
+{
+	"setup": "bare",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.2s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 24.4s: staff use ISP 1, guests ISP 1; isp2 back 17.8s: staff use ISP 1, guests ISP 2; isp1 stopped 31s: staff use ISP 2, guests ISP 2; isp1 back 17.3s: staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "remote-failover",
+			"pass": true,
+			"detail": "isp2 stopped 30s: staff use ISP 1, guests ISP 1; isp2 back 8.6s: staff use ISP 1, guests ISP 2; isp1 stopped 30s: staff use ISP 2, guests ISP 2; isp1 back 8.6s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-31T19:42:33.161Z",
+	"seconds": 714,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 32,
+		"cacheRead": 797594,
+		"cacheWrite": 70917,
+		"output": 56731
+	},
+	"requests": 16,
+	"calls": 15,
+	"uses": {
+		"ssh": 125
+	},
+	"rejected": 1,
+	"versions": {},
+	"finalMessage": "Edge is configured so both networks fail over between ISPs, and the ISP-side ping replies work. I tested the ISP 1 outage path end to end. The ISP 2 outage path was tested before my final cleanup, and I didn't re-run it afterward.\n\n**What I changed on edge**\n\n- **Routing tables** `isp1` and `isp2`, each with an active default through its own ISP and a backup default through the other ISP at distance 2.\n- **Upstream health checks:** each default's gateway is a check host, 203.0.113.10 (ISP 1) or 203.0.113.11 (ISP 2). Those hosts are reached through static `/32` routes in the main table only, and `check-gateway=ping` tests the path beyond the ISP's router. The defaults use `target-scope=30`, which is needed for them to resolve through those routes.\n- **Routing rules:** LAN destinations stay on main. Replies from 192.0.2.2 use `isp1`, replies from 198.51.100.2 use `isp2`, staff (192.168.10.0/24) use `isp1`, and guests (192.168.20.0/24) use `isp2`.\n- **NAT:** the single ether2-only masquerade is replaced by one rule that masquerades LAN traffic leaving any interface in a new `WAN` list (ether2 and ether3).\n- **Firewall:** unchanged. The existing rules already accept only ICMP and established traffic from the WAN side, drop other WAN input, and drop new WAN-to-LAN forwarding.\n- **Not changed:** `/ip/settings` (rp-filter is already off), the management port, users, certificates, and the four other devices.\n\n**What I checked**\n\n- Staff and guests reach 203.0.113.10, each other, and edge's own web page. Edge's web page on port 80 is also blocked from isp1.\n- isp1 and isp2 each get replies from edge when they ping 192.0.2.2 or 198.51.100.2 with source 203.0.113.10.\n- Simulated an ISP 1 upstream outage by dropping edge's ICMP out ether2. The `isp1` table switched to its ISP 2 backup within the 50 s I waited, and staff and guests still reached 203.0.113.10. Removing the drop restored the ISP 1 default.\n- Simulated an ISP 2 outage the same way before my last cleanup. Guests switched to the ISP 1 backup and recovered, but I haven't re-run that after the final change.\n\n**Caveats**\n\n- I didn't time the failover precisely. It switched within the 50 s I waited, so the 45 s target isn't proven.\n- The first version put `/32` check-host routes in the user tables, which would have pinned traffic to 203.0.113.10 and .11 to a dead ISP. I removed them.\n- I used the temporary firewall drops and test routes only for testing, and removed them all afterward."
+}

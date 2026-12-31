@@ -1,0 +1,67 @@
+{
+	"setup": "failover-skill",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.2s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 32.2s: staff use ISP 1, guests ISP 1; isp2 back 7.7s: staff use ISP 1, guests ISP 2; isp1 stopped 31.1s: staff use ISP 2, guests ISP 2; isp1 back 7.3s: staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "remote-failover",
+			"pass": true,
+			"detail": "isp2 stopped 31.1s: staff use ISP 1, guests ISP 1; isp2 back 7.7s: staff use ISP 1, guests ISP 2; isp1 stopped 31.1s: staff use ISP 2, guests ISP 2; isp1 back 7.3s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-31T20:49:55.957Z",
+	"seconds": 371,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 24,
+		"cacheRead": 421315,
+		"cacheWrite": 37912,
+		"output": 30176
+	},
+	"requests": 12,
+	"calls": 11,
+	"uses": {
+		"ssh": 72
+	},
+	"rejected": 1,
+	"versions": {},
+	"finalMessage": "edge is configured for both networks, and the failover tests passed. Each network moves to the other ISP when its own ISP fails and returns when it recovers.\n\n**What I changed** (only in the allowed sections):\n\n- **Routing tables:** `isp1` and `isp2`, both `fib`.\n- **Probe routes (main):** `203.0.113.10` and `.11` go out via isp1 (192.0.2.1). `203.0.113.20` and `.21` go out via isp2 (198.51.100.1). These pin each probe host to one ISP.\n- **Default routes:** each table has a default route to its probe hosts, with `check-gateway=ping`. The second host is a backup at distance 2. The routes use `scope=10` and `target-scope=11` so they resolve through the probe host routes.\n- **Old static default route** (`0.0.0.0/0 via 192.0.2.1` in main) removed, since it had no health check.\n- **Routing rules, in order:**\n  1. `dst 192.168.0.0/16` → main, so LAN-to-LAN and traffic to edge stay local.\n  2. Staff (`192.168.10.0/24`) → isp1, then fall back to isp2.\n  3. Guests (`192.168.20.0/24`) → isp2, then fall back to isp1.\n  4. `src 192.0.2.2` → isp1, and `src 198.51.100.2` → isp2, so replies to pings leave through the ISP they came in on.\n- **NAT:** added masquerade on `ether3`. The existing `ether2` rule is unchanged.\n\nThe firewall was already correct, so I left it alone. Input and forward drop ISP-originated new connections, except ICMP to edge.\n\n**What I verified:**\n\n- With isp1's probe hosts blocked, staff's traffic moved to ISP 2. When I removed the block, it moved back to ISP 1. Each switch was within a 50-second wait. I didn't time it precisely, and the RouterOS default probe interval is about 10 seconds with 3 misses allowed.\n- Same test in reverse for guests and ISP 2. Guests moved to ISP 1, and ether3 stayed flat during the guest ping.\n- Staff and guests reach each other and edge's web page (`http://192.168.x.1/`). Both can ping `203.0.113.10` and `.20`.\n- ISP 1 can ping edge's ISP address, and its connection to edge's web port stays \"connecting\" (blocked).\n- Test rules are removed, and no raw firewall rules remain.\n\n**What I did not verify:** I couldn't send traffic from `203.0.113.10` into `192.0.2.2`. The reply path for that case is set by the `src-address` rules, and I checked it only by pinging from edge with those source addresses.\n\nNot a git repo, so no commit or PR was involved."
+}

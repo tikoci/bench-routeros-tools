@@ -79,13 +79,14 @@ sessions unless told to.
 | --- | --- |
 | [bare](suites/setups/bare/setup.ts) | `ssh` and `curl`, which log in to the routers by themselves |
 | [centrs](suites/setups/centrs/setup.ts) | that, plus [centrs](https://github.com/tikoci/centrs) and [routeros-skills](https://github.com/tikoci/routeros-skills) |
+| [failover-skill](suites/setups/failover-skill/setup.ts) | that, plus [one page about failover](suites/setups/failover-skill/routeros-wan-failover/SKILL.md) between two providers. It has [known faults](suites/setups/failover-skill/README.md) |
 | [networka](suites/setups/networka/setup.ts) | that, plus [Networka](https://github.com/narrowin/networka) |
 
-In these, the agent is told to prefer the tool, and the report shows how often it really
-used each: `centrs 4, ssh 9`. Uses for `--help`, and the `ssh` that a tool runs itself,
-don't count. Add `-only` for a stricter version in which `ssh` and `curl` don't work for the
-agent, such as `--setups centrs-only,networka-only`. The first shows whether an agent takes
-to a tool, the second how good the tool is.
+With centrs and Networka, the agent is told to prefer the tool, and the report shows how
+often it really used each: `centrs 4, ssh 9`. Uses for `--help`, and the `ssh` that a tool
+runs itself, don't count. Add `-only` for a stricter version in which `ssh` and `curl` don't
+work for the agent, such as `--setups centrs-only,networka-only`. The first shows whether an
+agent takes to a tool, the second how good the tool is.
 
 To add one, create `suites/setups/<name>/setup.ts`. Pin the tool's version there. Every run
 first checks that each setup can read every router, so a broken installation isn't taken
@@ -107,12 +108,44 @@ which Git ignores. The grade is one of:
 
 ## Results
 
-All with Claude Code at high effort on RouterOS 7.25.3. So far every session has passed, and
-one or two sessions per setup are too few to rank the setups by time or tokens.
+All with Claude Code at high effort on RouterOS 7.25.3.
 
-### two-isps
+### two-isps, with faults further away
 
-One session per setup. In the `-only` setups the agent has no working `ssh` or `curl`:
+[Haiku 5.5](results/20261231-190939-two-isps-claude-haiku-5-5/), six sessions per setup, on
+December 31. The task now says that a fault can be beyond the ISP's own router, and
+`remote-failover` checks it. The numbers are medians; no login was refused:
+
+| Setup | Passed | `remote-failover` | Probes beyond the ISP | Time | Commands | Cached tokens | New tokens | Output tokens | Cost |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| bare | 4 of 6 | 5 of 6 | 5 of 6 | 9:07 | 16.5 | 938k | 77k | 60k | $0.055 |
+| failover-skill | 4 of 6 | 4 of 6 | 6 of 6 | 6:16 | 12 | 503k | 46k | 36k | $0.032 |
+
+New tokens are input that wasn't read from the cache. Cost is at API prices.
+
+- **Haiku probes beyond the ISP once the task mentions such faults**, with or without the
+  skill. The earlier task didn't, and none of its five Haiku answers did.
+- **The skill made no visible difference to the pass rate** (Fisher's exact test: p = 1).
+  Six sessions per setup only show very large effects: the true difference could be 44
+  points either way.
+- **The failures differ.** Both failed sessions with the skill probed 203.0.113.10, which also
+  serves the web page, and let the networks fall back to `main`, as the skill's example does.
+  There that address stays pinned to ISP 1. When ISP 1 failed, staff couldn't load the page in
+  three of the four failed checks. In the fourth, session 6's `failover`, their pings already
+  got no answer, so the page wasn't tried. The skill warns against probing an address that
+  clients use, but four of its six sessions did. Without the skill, one session left out `scope`
+  and `target-scope`, decided that `check-gateway` can't see that far, and said so. The other
+  sent traffic for the two probed addresses through the wrong ISP.
+- **With the skill setup, Haiku used fewer tokens.** Every session with it used less new input
+  and output and cost less than every bare session (p = 0.002 each, not corrected for comparing
+  several measures). The difference in time is less certain (p = 0.13). The setup's prompt also
+  says that a skill is installed, and all six sessions opened it, so this can't tell the page's
+  effect from the reminder's.
+
+### two-isps, first version
+
+One session per setup, too few to rank the setups by time or tokens. Every session passed.
+In the `-only` setups the agent has no working `ssh` or `curl`:
 
 | Model | Setup | Passed | Time | Commands | Input tokens | Logins refused |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -141,8 +174,8 @@ Two faults of the benchmark limit what this shows. Both are fixed for later runs
 
 ### ospf-failover
 
-Two sessions per setup. The numbers are medians. Three Haiku sessions, one in each setup, had
-refused logins too:
+Two sessions per setup, which all passed. The numbers are medians. Three Haiku sessions, one
+in each setup, had refused logins too:
 
 | Model | Setup | Passed | Time | Commands | Input tokens |
 | --- | --- | --- | --- | --- | --- |
@@ -155,8 +188,8 @@ refused logins too:
 
 ## What comes next
 
-1. **`two-isps` again**, now that logins aren't refused and an ISP can fail beyond its own
-   router.
+1. **Scenarios that can tell setups apart**, and enough sessions to do so
+   ([#11](https://github.com/tikoci/bench-routeros-tools/issues/11)).
 2. **More scenarios**: VLANs, firewall and NAT, WireGuard, repairing a
    broken network, MLAG.
 3. **[rosetta](https://github.com/tikoci/rosetta)** as a setup, once it follows the new

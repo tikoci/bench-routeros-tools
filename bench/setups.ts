@@ -35,7 +35,7 @@ export interface SetupContext {
 export interface Setup {
 	/** The command that this setup adds to ssh and curl, if any. */
 	tool?: string;
-	/** What the agent is told about that tool. */
+	/** What the agent is told about that tool, or about anything else that this setup adds. */
 	prompt: string;
 	/** A shell command that reads every router with the tool. It must print each router's name. */
 	smoke: string;
@@ -181,7 +181,7 @@ export function prompt(task: string, routers: readonly string[], setup: Setup, o
 		"",
 		`You are on a Linux workstation without web access. It reaches ${routers.join(", ")} by name, on their management ports.`,
 		...(options.strict ? [] : [`\`ssh ${first} '<RouterOS command>'\` and \`curl -n http://${first}/rest/...\` log in by themselves.`]),
-		...(setup.tool ? [`${setup.prompt} ${options.strict ? `Reach the routers only with ${setup.tool}: ssh and curl aren't installed.` : `Prefer ${setup.tool} to ssh and curl.`}`] : []),
+		...(setup.tool ? [`${setup.prompt} ${options.strict ? `Reach the routers only with ${setup.tool}: ssh and curl aren't installed.` : `Prefer ${setup.tool} to ssh and curl.`}`] : setup.prompt ? [setup.prompt] : []),
 		"",
 		`Nobody can answer questions. You have ${options.minutes} minutes. The routers are checked as soon as you finish.`,
 		"",

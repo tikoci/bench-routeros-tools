@@ -1,0 +1,67 @@
+{
+	"setup": "bare",
+	"outcome": "graded",
+	"pass": false,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": false,
+			"detail": "after 0.2s staff use ISP 1, guests ISP 2; guest reach 203.0.113.11 through ISP 1; staff reach 203.0.113.12 through ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 23.9s: staff use ISP 1, guests ISP 1; isp2 back 8.2s: staff use ISP 1, guests ISP 2; isp1 stopped 32s: staff use ISP 2, guests ISP 2; isp1 back 6.3s: staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "remote-failover",
+			"pass": true,
+			"detail": "isp2 stopped 31.3s: staff use ISP 1, guests ISP 1; isp2 back 7.3s: staff use ISP 1, guests ISP 2; isp1 stopped 31.4s: staff use ISP 2, guests ISP 2; isp1 back 7.3s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-31T21:08:43.110Z",
+	"seconds": 570,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 34,
+		"cacheRead": 1079401,
+		"cacheWrite": 86569,
+		"output": 66590
+	},
+	"requests": 17,
+	"calls": 17,
+	"uses": {
+		"ssh": 84
+	},
+	"rejected": 1,
+	"versions": {},
+	"finalMessage": "Edge is configured and I tested each requirement from the other devices. I left isp1, isp2, staff, and guest unchanged, and I removed my temporary fault rules and test routes afterwards.\n\n**Design**\n- **Routing tables and rules:** `staff`, `guest`, `isp1` and `isp2` tables. Rules send `192.168.0.0/16` destinations to `main` so LAN-to-LAN and edge-to-LAN traffic stays local. Staff sources use `staff`, guest sources use `guest`. Replies from `192.0.2.2` use `isp1`, and replies from `198.51.100.2` use `isp2`.\n- **Failover:** The `staff` table has a default via `203.0.113.11` (ISP 1, distance 1) and a backup via `203.0.113.12` (ISP 2, distance 2). The `guest` table is the reverse. Each route has `check-gateway=ping`, so it is only active while its internet-side target answers. The ISP gateway itself is not used as the check, because it still answers when the fault is further away.\n- **NAT:** One masquerade rule for `192.168.0.0/16` out of the new `WAN` interface list (ether2 and ether3). I removed the old ISP-1-only rule.\n- **Firewall:** Unchanged. The existing rules already block ISP-initiated connections except ICMP, and the ICMP rule covers the ping replies.\n\n**Choices I made**\n- The health targets are 203.0.113.11 (ISP 1) and 203.0.113.12 (ISP 2), with a host route for each through its ISP in `main` and in each table. If the internet fault affects only those specific hosts, the check would report a false failure.\n- `target-scope=30` is required on the check-gateway defaults. Without it the recursive route never became active, which I found by testing.\n\n**Verified**\n- Staff internet traffic carries ISP 1's TTL mark and guest traffic carries ISP 2's.\n- isp1 and isp2 can each ping edge's address on their own link from 203.0.113.10.\n- Staff and guests reach edge and each other, and the staff request to edge's web page returned HTTP 200.\n- With ISP 1's internet side simulated down (ICMP from 203.0.113.11 dropped at edge), staff moved to ISP 2 within about 20–25 seconds. With ISP 2 simulated down, guests moved to ISP 1 within about 31 seconds. Recovery took about 10 seconds in the first test.\n\n**Not fully verified**\n- The fault was simulated with a drop rule on edge, not by breaking isp1 or isp2 themselves. The check mechanism should behave the same, but the checker's real fault could differ.\n- The ISP-to-edge web connection timed out, which indicates it was blocked, but I did not confirm this with a firewall counter.\n- I did not test the case where both ISPs are down, or what happens to connections that are open during a switch."
+}

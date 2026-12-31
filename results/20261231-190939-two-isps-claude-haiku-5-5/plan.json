@@ -1,0 +1,26 @@
+{
+	"scenario": "two-isps",
+	"routeros": "7.25.3",
+	"agent": "claude",
+	"agentVersion": "2.1.358",
+	"model": "claude-haiku-5-5",
+	"effort": "high",
+	"minutes": 30,
+	"sessions": [
+		"bare",
+		"failover-skill",
+		"failover-skill",
+		"bare",
+		"bare",
+		"failover-skill",
+		"failover-skill",
+		"bare",
+		"bare",
+		"failover-skill",
+		"failover-skill",
+		"bare"
+	],
+	"inputs": "dfb697a423ac93eb",
+	"commit": "38211fe78b61",
+	"created": "2026-12-31T19:09:39.647Z"
+}

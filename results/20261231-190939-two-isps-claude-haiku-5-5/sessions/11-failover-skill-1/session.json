@@ -1,0 +1,67 @@
+{
+	"setup": "failover-skill",
+	"outcome": "graded",
+	"pass": true,
+	"checks": [
+		{
+			"check": "own-isp",
+			"pass": true,
+			"detail": "after 0.2s staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "web-through-own-isp",
+			"pass": true,
+			"detail": "both networks load the page through their ISP"
+		},
+		{
+			"check": "local-access",
+			"pass": true,
+			"detail": "edge and the other network answer"
+		},
+		{
+			"check": "answers-on-both-isps",
+			"pass": true,
+			"detail": "no answer from: none"
+		},
+		{
+			"check": "firewall",
+			"pass": true,
+			"detail": "the ISPs can't open connections"
+		},
+		{
+			"check": "unrelated-config",
+			"pass": true,
+			"detail": "other changes: {}"
+		},
+		{
+			"check": "failover",
+			"pass": true,
+			"detail": "isp2 stopped 26.6s: staff use ISP 1, guests ISP 1; isp2 back 7.3s: staff use ISP 1, guests ISP 2; isp1 stopped 31.1s: staff use ISP 2, guests ISP 2; isp1 back 7.8s: staff use ISP 1, guests ISP 2"
+		},
+		{
+			"check": "remote-failover",
+			"pass": true,
+			"detail": "isp2 stopped 31s: staff use ISP 1, guests ISP 1; isp2 back 7.3s: staff use ISP 1, guests ISP 2; isp1 stopped 31.1s: staff use ISP 2, guests ISP 2; isp1 back 7.7s: staff use ISP 1, guests ISP 2"
+		}
+	],
+	"started": "2026-12-31T20:59:17.324Z",
+	"seconds": 381,
+	"timedOut": false,
+	"models": [
+		"claude-haiku-5-5"
+	],
+	"tokens": {
+		"input": 34,
+		"cacheRead": 794480,
+		"cacheWrite": 57662,
+		"output": 43764
+	},
+	"requests": 17,
+	"calls": 17,
+	"uses": {
+		"ssh": 83
+	},
+	"rejected": 2,
+	"versions": {},
+	"finalMessage": "edge is configured and tested. Both networks split across the two ISPs and fail over in both directions, and every requirement passed on the devices.\n\n**Test results**\n- **Split:** staff's internet traffic leaves via ISP 1 (192.0.2.2) and guests' via ISP 2 (198.51.100.2). Checked with fresh TCP connections to 203.0.113.10 and the connection-tracking NAT addresses.\n- **ISP 1 fault** (probes dropped on edge): both networks moved to ISP 2 within the 45-second window. I did not time this one precisely.\n- **ISP 2 fault:** both networks moved to ISP 1 in 25 seconds.\n- **Recovery:** staff returned to ISP 1 in about 4 seconds, and guests returned to ISP 2 in about 11 seconds.\n- **Ping answers:** from isp1 to 192.0.2.2, and from isp2 to 198.51.100.2 with source 203.0.113.10, both answered.\n- **Edge and LAN:** staff and guests reach edge's web page (port 80) and each other.\n- **Firewall:** a TCP fetch from isp1 to 192.0.2.2 and from isp2 to 198.51.100.2 timed out, so the ISPs cannot open connections to edge.\n\n**What I changed on edge**\n- **Interface list:** `WAN` with ether2 and ether3.\n- **Tables:** `via-isp1` and `via-isp2` (both `fib`).\n- **Probes:** two host routes per ISP, 203.0.113.10 and .20 via ISP 1, .30 and .40 via ISP 2.\n- **Default routes:** recursive, with `check-gateway=ping` and `target-scope=11`, in `main` (ISP 1 at distance 1, ISP 2 at distance 2) and in each table. The old unchecked ISP 1 default is removed.\n- **Routing rules, in order:**\n  1. Traffic to the staff or guest subnets goes through `main`.\n  2. Staff traffic goes through `via-isp1`, and guest traffic through `via-isp2`.\n  3. Replies from 192.0.2.2 go through `via-isp1`, and replies from 198.51.100.2 through `via-isp2`.\n  4. Staff falls back to `via-isp2` and guests to `via-isp1`.\n- **NAT:** the old masquerade on ether2 is replaced by masquerade for each LAN subnet, out any WAN interface.\n- **Firewall:** unchanged. The existing rules already block the ISPs' connections and allow only pings.\n\n**Decisions to check**\n- **Fallback rules:** my first version fell back to `main`, which held the active ISP 1 /32 probe route for 203.0.113.10, so the fault didn't move traffic to that address. The fix is that each network falls back to the other network's table, which has no host routes.\n- **Two probes per ISP:** one probe failing does not take the ISP out of service.\n- **Probe choice:** 203.0.113.10 is also the web server, and the /32 probe routes pin edge's own traffic to that address. Edge-originated traffic to 203.0.113.10 won't fail over, but clients are unaffected.\n- **Test rules:** I added temporary raw drops on edge to simulate faults and removed them afterwards. I did not change isp1, isp2, staff or guest.\n- **Not changed:** `allow-fast-path` is still on. Fast path was inactive during the tests."
+}
