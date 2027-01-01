@@ -16,6 +16,8 @@ how to add a scenario.
 - `suites/setups/<name>/`: one folder per tool setup.
 - `results/<run>/`: one folder per run, committed. `.tools/` caches the setups' tools.
 - `scripts/`: repo tooling (`audit.ts`, `lint-external.sh`).
+- `docs/research/<YYYY-MM>-<topic>/`: reasoning that spans several issues or tikoci repos,
+  updated in place.
 - `archive/`: finished work, frozen. Don't edit, port or lint it.
 
 ## Rules

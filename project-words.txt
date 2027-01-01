@@ -1,3 +1,4 @@
+ANI
 ASKPASS
 AUTOUPDATER
 BFD
@@ -7,6 +8,7 @@ cdb
 centrs
 chrs
 cmdline
+containerlab
 esac
 fasttrack
 gpt
@@ -36,6 +38,7 @@ Sfn
 shellcheck
 shellopts
 srcnat
+SWE
 tik
 tikoci
 tmpfs
