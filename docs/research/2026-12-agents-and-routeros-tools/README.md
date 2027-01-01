@@ -161,8 +161,9 @@ it keeps the change, because of the limit above.
 
 ### A screen for decisions, as an MCP App
 
-The part that agents can't improve by themselves is how a person answers. A text prompt gets
-"yes" in a few seconds. A small view made for one decision could get a considered answer:
+The part that agents can't improve by themselves is how a person answers. In the network above,
+most text prompts got a "yes" within 10 seconds. A small view made for one decision could get a
+more considered answer:
 
 - a map of the change, with what loses access if it goes wrong
 - two or three designs next to each other, with the outage each one had on the twin
